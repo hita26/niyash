@@ -1,0 +1,140 @@
+import { cleanPharmaText, getEffectiveMrp, getEffectivePtr } from './pricing.js';
+
+export const FREE_DELIVERY_THRESHOLD = 10000;
+
+export function parseSchemeBonus(qty, schemeStr) {
+  if (!qty || !schemeStr) return { bonusQty: 0, buyReq: 0, freeAward: 0 };
+  const match = String(schemeStr).match(/(\d+)\s*\+\s*(\d+)/i);
+  if (!match) return { bonusQty: 0, buyReq: 0, freeAward: 0 };
+  const buyReq = parseInt(match[1], 10);
+  const freeAward = parseInt(match[2], 10);
+  if (buyReq > 0 && qty >= buyReq) {
+    const multiples = Math.floor(qty / buyReq);
+    return { bonusQty: multiples * freeAward, buyReq, freeAward };
+  }
+  return { bonusQty: 0, buyReq, freeAward };
+}
+
+function round2(val) {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+export function computeCartSummary(cartItems = [], user = null) {
+  let subtotal = 0;
+  let totalGst = 0;
+  let totalMrp = 0;
+  let totalQty = 0;
+  let totalBonusUnits = 0;
+  let totalSchemeSavings = 0;
+  const moqWarnings = [];
+
+  const lineItems = (Array.isArray(cartItems) ? cartItems : []).map((item) => {
+    const p = item?.product || {};
+    const qty = Math.max(1, Number(item?.quantity) || 1);
+    const unitsPerBox = item?.isBoxMode ? Math.max(1, Number(item?.unitsPerBox || p.unitsPerBox) || 10) : 1;
+    const totalUnits = qty * unitsPerBox;
+    const effectivePtr = getEffectivePtr(p);
+    const mrp = getEffectiveMrp(p);
+    const unitPrice = user ? effectivePtr : mrp;
+    const gstRate = p.gstRate !== undefined && !isNaN(Number(p.gstRate)) ? Number(p.gstRate) : 12;
+    const lineSub = round2(unitPrice * totalUnits);
+    const lineGst = round2((lineSub * gstRate) / 100);
+    const lineTot = round2(lineSub + lineGst);
+
+    const scheme = cleanPharmaText(p.scheme, '');
+    const { bonusQty } = parseSchemeBonus(qty, scheme);
+    const bonusUnits = bonusQty * unitsPerBox;
+    const bonusValue = round2(bonusUnits * effectivePtr);
+
+    const minMoq = Math.max(1, Number(p.minReorderQty) || 1);
+    if (qty < minMoq) {
+      moqWarnings.push({
+        productId: p._id,
+        name: p.name,
+        current: qty,
+        required: minMoq,
+      });
+    }
+
+    subtotal += lineSub;
+    totalGst += lineGst;
+    totalMrp += mrp * totalUnits;
+    totalQty += qty;
+    totalBonusUnits += bonusUnits;
+    totalSchemeSavings += bonusValue;
+
+    return {
+      product: p._id,
+      productObj: p,
+      productName: p.name || 'Pharma Product',
+      company: cleanPharmaText(p.company || p.brand, 'Niyansh Pharma'),
+      form: cleanPharmaText(p.form, 'Tablet'),
+      composition: cleanPharmaText(p.composition, ''),
+      packing: cleanPharmaText(p.packing, 'Standard Pack'),
+      hsnCode: cleanPharmaText(p.hsnCode, '3004'),
+      imageUrl: p.imageUrl || '',
+      isBoxMode: Boolean(item?.isBoxMode),
+      unitsPerBox,
+      boxes: qty,
+      totalUnits,
+      unitPrice,
+      mrp,
+      gstRate,
+      lineSubtotal: lineSub,
+      lineGst,
+      lineTotal: lineTot,
+      scheme,
+      bonusUnits,
+      bonusValue,
+      minReorderQty: minMoq,
+    };
+  });
+
+  const taxableSubtotal = round2(subtotal);
+  const totalGstAmount = round2(totalGst);
+  const cgstAmount = round2(totalGstAmount / 2);
+  const sgstAmount = round2(totalGstAmount - cgstAmount);
+  const grandTotal = round2(taxableSubtotal + totalGstAmount);
+  const savings = Math.max(0, round2(totalMrp - taxableSubtotal));
+  const freeDeliveryUnlocked = taxableSubtotal >= FREE_DELIVERY_THRESHOLD;
+  const remainingForFreeDelivery = Math.max(0, round2(FREE_DELIVERY_THRESHOLD - taxableSubtotal));
+  const freeDeliveryProgress = Math.min(100, Math.round((taxableSubtotal / FREE_DELIVERY_THRESHOLD) * 100));
+
+  return {
+    taxableSubtotal,
+    totalGstAmount,
+    cgstAmount,
+    sgstAmount,
+    grandTotal,
+    totalMrp: round2(totalMrp),
+    savings,
+    totalQty,
+    totalItems: lineItems.length,
+    totalBonusUnits,
+    totalSchemeSavings: round2(totalSchemeSavings),
+    freeDeliveryUnlocked,
+    remainingForFreeDelivery,
+    freeDeliveryProgress,
+    moqWarnings,
+    lineItems,
+  };
+}
+
+export function buildWhatsAppCartMessage(summary, { storeName, phone, orderNumber } = {}) {
+  const lines = (summary?.lineItems || [])
+    .map((it, idx) => {
+      const bonusStr = it.bonusUnits > 0 ? ` (+${it.bonusUnits} Free)` : '';
+      return `${idx + 1}. *${it.productName}* (${it.company}) - Qty: ${it.boxes}${bonusStr} | Rate: ₹${it.unitPrice.toFixed(2)} | Sub: ₹${it.lineSubtotal.toFixed(2)}`;
+    })
+    .join('\n');
+
+  const header = orderNumber
+    ? `📦 *WHOLESALE ORDER #${orderNumber} - NIYANSH PHARMA*`
+    : `📦 *WHOLESALE CART ORDER - NIYANSH PHARMA*`;
+
+  const bonusLine = summary?.totalBonusUnits > 0
+    ? `\n*Scheme Bonus:* +${summary.totalBonusUnits} Free Units (~₹${summary.totalSchemeSavings.toFixed(2)} value)`
+    : '';
+
+  return `${header}\n*Store:* ${storeName || 'Chemist Store'}\n*Mobile:* ${phone || 'N/A'}\n\n${lines}\n\n*Subtotal:* ₹${(summary?.taxableSubtotal || 0).toFixed(2)}\n*Est. GST:* ₹${(summary?.totalGstAmount || 0).toFixed(2)}${bonusLine}\n*Grand Total:* ₹${(summary?.grandTotal || 0).toFixed(2)}`;
+}

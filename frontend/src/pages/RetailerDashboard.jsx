@@ -39,7 +39,7 @@ import PaymentGatewayModal from '../components/PaymentGatewayModal';
 import SkeletonLoader from '../components/SkeletonLoader';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
 
-export default function RetailerDashboard() {
+export default function RetailerDashboard({ reorderToCart }) {
   const { t, formatCurrency, formatDate, translateStatus, translatePaymentStatus } = useLanguage();
   const { user, token, logout, openAuth, isLoggedIn } = useAuth();
   const navigate = useNavigate();
@@ -1115,6 +1115,52 @@ export default function RetailerDashboard() {
                           </div>
 
                           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <Link
+                              to={`/order-confirmation/${encodeURIComponent(order.orderNumber || order._id)}`}
+                              state={{ order }}
+                              style={{
+                                backgroundColor: '#f8fafc',
+                                color: '#334155',
+                                border: '1px solid #cbd5e1',
+                                padding: '8px 12px',
+                                borderRadius: '8px',
+                                fontSize: '0.8rem',
+                                fontWeight: '700',
+                                textDecoration: 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px'
+                              }}
+                              title="Track & View Order Details"
+                            >
+                              <ExternalLink size={14} /> Track
+                            </Link>
+
+                            {reorderToCart && (
+                              <button
+                                onClick={() => {
+                                  reorderToCart(order.items || []);
+                                  navigate('/checkout');
+                                }}
+                                style={{
+                                  backgroundColor: '#fff7ed',
+                                  color: '#ea580c',
+                                  border: '1px solid #fed7aa',
+                                  padding: '8px 12px',
+                                  borderRadius: '8px',
+                                  fontSize: '0.8rem',
+                                  fontWeight: '800',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px'
+                                }}
+                                title="Load all items into Wholesale Cart & Checkout"
+                              >
+                                <ShoppingBag size={14} /> Re-Order to Cart
+                              </button>
+                            )}
+
                             <button
                               onClick={() => openWholesaleInvoiceWindow({
                                 invoiceNumber: order.orderNumber,

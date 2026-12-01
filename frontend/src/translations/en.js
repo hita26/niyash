@@ -252,7 +252,18 @@ export const en = {
     "storePlaceholder": "Store name, address, city",
     "msgPlaceholder": "Enter special instructions or wholesale discount query...",
     "loginRequiredNotice": "Please log in to your account to complete your B2B wholesale order enquiry.",
-    "loginBtn": "Sign In / Register Store"
+    "loginBtn": "Sign In / Register Store",
+    "proceedToCheckout": "Proceed to Wholesale Checkout",
+    "requestCustomQuote": "Or Submit Custom Quote Enquiry Only",
+    "viewFullCart": "View Full Cart & GST Breakdown"
+  },
+  "checkout": {
+    "title": "B2B Wholesale Checkout",
+    "emptyTitle": "Your Wholesale Cart is Empty",
+    "emptyDesc": "Add medicines, surgical supplies, or trade scheme packs from the catalog before proceeding to checkout."
+  },
+  "orderConfirm": {
+    "badge": "Wholesale Order Confirmed"
   },
   "auth": {
     "loginTitle": "Chemist & Hospital Login",

@@ -5236,6 +5236,7 @@ _Helpline: +91 9316566894_`;
   const confirmedOrdersCount = useMemo(() => orders.filter(o => o.orderStatus === 'Confirmed').length, [orders]);
   const dispatchedOrdersCount = useMemo(() => orders.filter(o => o.orderStatus === 'Dispatched').length, [orders]);
   const deliveredOrdersCount = useMemo(() => orders.filter(o => o.orderStatus === 'Delivered').length, [orders]);
+  const cancelledOrdersCount = useMemo(() => orders.filter(o => o.orderStatus === 'Cancelled').length, [orders]);
 
   const genericMedicinesCount = useMemo(() => products.filter(p => !p.category || !p.category.match(/surgical|otc|ayurved/i)).length, [products]);
   const surgicalCount = useMemo(() => products.filter(p => p.category && p.category.match(/surgical|device|instrument/i)).length, [products]);
@@ -6414,6 +6415,9 @@ _Helpline: +91 9316566894_`;
                         <button onClick={() => setOrderStatusFilter('Delivered')} className={`btn btn-sm ${orderStatusFilter === 'Delivered' ? 'btn-primary' : 'btn-outline'}`} style={{ padding: '6px 14px', fontSize: '0.8rem', borderRadius: '20px', backgroundColor: orderStatusFilter === 'Delivered' ? '#16a34a' : '#fff', color: orderStatusFilter === 'Delivered' ? '#fff' : '#15803d', borderColor: '#16a34a' }}>
                           Delivered ({deliveredOrdersCount})
                         </button>
+                        <button onClick={() => setOrderStatusFilter('Cancelled')} className={`btn btn-sm ${orderStatusFilter === 'Cancelled' ? 'btn-primary' : 'btn-outline'}`} style={{ padding: '6px 14px', fontSize: '0.8rem', borderRadius: '20px', backgroundColor: orderStatusFilter === 'Cancelled' ? '#dc2626' : '#fff', color: orderStatusFilter === 'Cancelled' ? '#fff' : '#b91c1c', borderColor: '#dc2626' }}>
+                          Cancelled ({cancelledOrdersCount})
+                        </button>
                       </div>
 
                       <div className="admin-filter-bar" style={{ width: '100%' }}>
@@ -6442,6 +6446,7 @@ _Helpline: +91 9316566894_`;
                           <option value="Confirmed">Confirmed</option>
                           <option value="Dispatched">Dispatched</option>
                           <option value="Delivered">Delivered</option>
+                          <option value="Cancelled">Cancelled</option>
                         </select>
                       </div>
 
@@ -6522,6 +6527,7 @@ _Helpline: +91 9316566894_`;
                                     <option value="Confirmed">Confirmed</option>
                                     <option value="Dispatched">Dispatched</option>
                                     <option value="Delivered">Delivered</option>
+                                    <option value="Cancelled">Cancelled</option>
                                   </select>
                                 </td>
                                 <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
@@ -6620,6 +6626,7 @@ _Helpline: +91 9316566894_`;
                                   <option value="Confirmed">Confirmed</option>
                                   <option value="Dispatched">Dispatched</option>
                                   <option value="Delivered">Delivered</option>
+                                  <option value="Cancelled">Cancelled</option>
                                 </select>
                               </div>
                             </div>
@@ -11563,6 +11570,12 @@ _Helpline: +91 9316566894_`;
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)', marginTop: '4px' }}>Mobile: {selectedOrder.retailerMobile}</div>
                 {selectedOrder.retailerEmail && <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)' }}>Email: {selectedOrder.retailerEmail}</div>}
                 {selectedOrder.gstin && <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)' }}>GSTIN: {selectedOrder.gstin}</div>}
+                {selectedOrder.drugLicense && <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)' }}>DL No: {selectedOrder.drugLicense}</div>}
+                {(selectedOrder.deliveryAddress || selectedOrder.city || selectedOrder.pincode) && (
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)', marginTop: '4px' }}>
+                    Address: {[selectedOrder.deliveryAddress, selectedOrder.city, selectedOrder.pincode].filter(Boolean).join(', ')}
+                  </div>
+                )}
               </div>
               <div>
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)' }}>Order Date: <strong>{formatDate(selectedOrder.createdAt)}</strong></div>
@@ -11571,7 +11584,23 @@ _Helpline: +91 9316566894_`;
                 </div>
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-medium)', marginTop: '4px' }}>
                   Payment: <strong>{selectedOrder.paymentStatus || 'Pending'}</strong>
+                  {selectedOrder.paymentMethod ? ` (${selectedOrder.paymentMethod})` : ''}
                 </div>
+                {selectedOrder.paymentRef && (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-medium)', marginTop: '3px' }}>
+                    Ref: <strong>{selectedOrder.paymentRef}</strong>
+                  </div>
+                )}
+                {selectedOrder.deliveryMethod && (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-medium)', marginTop: '3px' }}>
+                    Dispatch: <strong>{selectedOrder.deliveryMethod}</strong>
+                  </div>
+                )}
+                {selectedOrder.orderNotes && (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-medium)', marginTop: '3px' }}>
+                    Notes: {selectedOrder.orderNotes}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -11633,6 +11662,7 @@ _Helpline: +91 9316566894_`;
                   <option value="Confirmed">Confirmed</option>
                   <option value="Dispatched">Dispatched</option>
                   <option value="Delivered">Delivered</option>
+                  <option value="Cancelled">Cancelled</option>
                 </select>
               </div>
 

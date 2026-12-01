@@ -62,6 +62,7 @@ export default function PaymentGatewayModal({
   retailerInfo = {},
   dueAmount = 0,
   invoiceNumber = '',
+  checkoutMode = false,
   onPaymentSuccess
 }) {
   const { t, formatCurrency, formatDate } = useLanguage();
@@ -298,13 +299,34 @@ export default function PaymentGatewayModal({
     }, 1600);
   };
 
-  // Execute payment API call
+  // Execute payment API call (or authorize immediately in checkoutMode)
   const executeFinalPaymentRecord = async (methodName, txnRef) => {
     const paymentId = `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
     const targetMobile = retailerInfo.retailerMobile || '9825012345';
     const notesStr = invoiceNumber
       ? `Settlement for Invoice ${invoiceNumber}`
       : `Wholesale ledger payment via ${methodName}`;
+
+    if (checkoutMode) {
+      const checkoutReceipt = {
+        paymentId,
+        amount: amountToPay,
+        method: methodName,
+        transactionRef: txnRef,
+        date: new Date().toISOString(),
+        remainingBalance: 0,
+        shopName: retailerInfo.shopName || 'Retailer Account',
+        retailerMobile: targetMobile,
+        gstin: retailerInfo.gstin || '',
+        invoiceNumber: invoiceNumber || 'ORDER-CHECKOUT'
+      };
+      setCompletedReceipt(checkoutReceipt);
+      setGatewayStage('success');
+      if (onPaymentSuccess) {
+        onPaymentSuccess(checkoutReceipt, null);
+      }
+      return;
+    }
 
     const paymentPayload = {
       retailerMobile: targetMobile,
@@ -513,7 +535,9 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
               </div>
               <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#cbd5e1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {retailerInfo.shopName ? `${retailerInfo.shopName} • ` : ''}
-                {invoiceNumber ? t('payment.payingInvoice', { invoice: invoiceNumber }) : t('payment.ledgerSettlement', 'Ledger Account Settlement')}
+                {checkoutMode
+                  ? t('payment.orderCheckoutSubtitle', 'Wholesale Order Checkout Payment')
+                  : (invoiceNumber ? t('payment.payingInvoice', { invoice: invoiceNumber }) : t('payment.ledgerSettlement', 'Ledger Account Settlement'))}
               </p>
             </div>
           </div>
@@ -582,23 +606,25 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
                 {t('payment.fullAmount', 'Full Amount')} ({formatINR(initialDue)})
               </button>
 
-              <button
-                type="button"
-                onClick={() => setPayAmountType('custom')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: payAmountType === 'custom' ? '2px solid var(--primary-blue)' : '1px solid var(--border-light)',
-                  backgroundColor: payAmountType === 'custom' ? 'var(--primary-blue)' : 'var(--bg-card)',
-                  color: payAmountType === 'custom' ? '#ffffff' : 'var(--text-medium)',
-                  minHeight: '36px'
-                }}
-              >
-                {t('payment.customPartial', 'Custom Partial')}
-              </button>
+              {!checkoutMode && (
+                <button
+                  type="button"
+                  onClick={() => setPayAmountType('custom')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '20px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: payAmountType === 'custom' ? '2px solid var(--primary-blue)' : '1px solid var(--border-light)',
+                    backgroundColor: payAmountType === 'custom' ? 'var(--primary-blue)' : 'var(--bg-card)',
+                    color: payAmountType === 'custom' ? '#ffffff' : 'var(--text-medium)',
+                    minHeight: '36px'
+                  }}
+                >
+                  {t('payment.customPartial', 'Custom Partial')}
+                </button>
+              )}
             </div>
 
             {payAmountType === 'custom' && (

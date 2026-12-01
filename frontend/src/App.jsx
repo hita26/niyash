@@ -21,6 +21,9 @@ import NewsFeed from './pages/NewsFeed';
 import QuickOrder from './pages/QuickOrder';
 import OutstandingLedger from './pages/OutstandingLedger';
 import RetailerDashboard from './pages/RetailerDashboard';
+import Cart from './pages/Cart';
+import Checkout from './pages/Checkout';
+import OrderConfirmation from './pages/OrderConfirmation';
 import CompanyDirectory from './pages/CompanyDirectory';
 import CompanyDetail from './pages/CompanyDetail';
 
@@ -113,6 +116,9 @@ function AppContent() {
                       location.pathname.startsWith('/retailer-dashboard') ||
                       location.pathname.startsWith('/quick-order') || 
                       location.pathname.startsWith('/order') || 
+                      location.pathname.startsWith('/my-orders') ||
+                      location.pathname.startsWith('/cart') ||
+                      location.pathname.startsWith('/checkout') ||
                       location.pathname.startsWith('/outstanding') || 
                       location.pathname.startsWith('/ledger');
 
@@ -120,7 +126,7 @@ function AppContent() {
   useEffect(() => {
     const handleNavigationSecurity = () => {
       const savedUser = localStorage.getItem('niyansh_user');
-      const isProtected = ['/dashboard', '/portal', '/retailer-dashboard', '/quick-order', '/order', '/outstanding', '/ledger']
+      const isProtected = ['/dashboard', '/portal', '/retailer-dashboard', '/quick-order', '/order', '/checkout', '/outstanding', '/ledger']
         .some(path => location.pathname.startsWith(path));
 
       if (!savedUser && isProtected) {
@@ -393,6 +399,47 @@ function AppContent() {
     setEnquiryCart([]);
   };
 
+  const reorderItemsToCart = (orderItems = []) => {
+    if (!user || !Array.isArray(orderItems) || orderItems.length === 0) return;
+    const normalized = orderItems
+      .map((it) => {
+        const prod = it.product && typeof it.product === 'object'
+          ? it.product
+          : {
+              _id: it.product || `reorder-${it.productName}`,
+              name: it.productName,
+              company: it.company || 'Niyansh Pharma',
+              brand: it.company || 'Niyansh Pharma',
+              form: it.form || 'Tablet',
+              packing: it.packing || 'Standard Pack',
+              composition: it.composition || '',
+              scheme: it.scheme || '',
+              price: it.unitPrice || 0,
+              gstRate: it.gstRate ?? 12,
+              inStock: true
+            };
+        const qty = Math.max(1, Number(it.boxes || it.quantity) || 1);
+        return { product: prod, quantity: qty };
+      })
+      .filter((x) => x.product && x.product._id);
+
+    if (normalized.length === 0) return;
+
+    setEnquiryCart((prevCart) => {
+      const map = new Map(prevCart.map((c) => [c.product._id, { ...c }]));
+      normalized.forEach(({ product, quantity }) => {
+        const existing = map.get(product._id);
+        if (existing) {
+          existing.quantity += quantity;
+        } else {
+          map.set(product._id, { product, quantity });
+        }
+        syncQuickOrderItem(product._id, (existing ? existing.quantity : quantity));
+      });
+      return Array.from(map.values());
+    });
+  };
+
   return (
     <>
       {/* Cloudflare Bot Security Challenge Gate */}
@@ -448,11 +495,44 @@ function AppContent() {
             <Route path="/brands" element={<Navigate to="/companies" replace />} />
             <Route path="/news" element={<NewsFeed />} />
             <Route path="/schemes" element={<NewsFeed />} />
-            <Route path="/dashboard" element={<ProtectedRoute><RetailerDashboard /></ProtectedRoute>} />
-            <Route path="/portal" element={<ProtectedRoute><RetailerDashboard /></ProtectedRoute>} />
-            <Route path="/retailer-dashboard" element={<ProtectedRoute><RetailerDashboard /></ProtectedRoute>} />
+            <Route path="/dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+            <Route path="/my-orders" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+            <Route path="/portal" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+            <Route path="/retailer-dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
             <Route path="/quick-order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
             <Route path="/order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
+            <Route
+              path="/cart"
+              element={
+                <Cart
+                  cartItems={enquiryCart}
+                  updateQuantity={updateQuantity}
+                  removeFromCart={removeFromCart}
+                  clearCart={clearCart}
+                />
+              }
+            />
+            <Route
+              path="/checkout"
+              element={
+                <ProtectedRoute>
+                  <Checkout
+                    cartItems={enquiryCart}
+                    updateQuantity={updateQuantity}
+                    removeFromCart={removeFromCart}
+                    clearCart={clearCart}
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/order-confirmation/:orderNumber"
+              element={
+                <ProtectedRoute>
+                  <OrderConfirmation />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
             <Route path="/outstanding" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
             <Route path="/outstanding-ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />

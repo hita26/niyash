@@ -30,6 +30,12 @@ const generateWhatsAppOrderMessage = (order) => {
     .join('\n\n');
 
   const gstinLine = order.gstin ? `\n*GSTIN:* ${order.gstin}` : '';
+  const dlLine = order.drugLicense ? `\n*Drug License:* ${order.drugLicense}` : '';
+  const addrParts = [order.deliveryAddress, order.city, order.pincode].filter(Boolean).join(', ');
+  const addressLine = addrParts ? `\n*Delivery Address:* ${addrParts}` : '';
+  const dispatchLine = order.deliveryMethod ? `\n*Dispatch Mode:* ${order.deliveryMethod}` : '';
+  const payModeLine = order.paymentMethod ? `\n*Payment Mode:* ${order.paymentMethod}${order.paymentRef ? ` (Ref: ${order.paymentRef})` : ''}` : '';
+  const notesLine = order.orderNotes ? `\n*Notes:* ${order.orderNotes}` : '';
   const discountLine =
     order.discountAmount && order.discountAmount > 0
       ? `\n*Scheme Discount:* -₹${order.discountAmount.toFixed(2)}`
@@ -39,7 +45,7 @@ const generateWhatsAppOrderMessage = (order) => {
 ━━━━━━━━━━━━━━━━━━━━
 *Order ID:* ${order.orderNumber}
 *Store Name:* ${order.shopName}
-*Retailer Mobile:* ${order.retailerMobile}${gstinLine}
+*Retailer Mobile:* ${order.retailerMobile}${gstinLine}${dlLine}${addressLine}${dispatchLine}
 *Order Date:* ${dateStr}
 
 *ORDERED ITEMS:*
@@ -48,9 +54,9 @@ ${formattedItems}
 ━━━━━━━━━━━━━━━━━━━━
 *Subtotal:* ₹${order.subTotal.toFixed(2)}
 *GST Amount:* ₹${order.gstAmount.toFixed(2)}${discountLine}
-*Grand Total:* ₹${order.grandTotal.toFixed(2)}
+*Grand Total:* ₹${order.grandTotal.toFixed(2)}${payModeLine}
 *Payment Status:* ${order.paymentStatus || 'Pending'}
-*Order Status:* ${order.orderStatus || 'Booked'}
+*Order Status:* ${order.orderStatus || 'Booked'}${notesLine}
 ━━━━━━━━━━━━━━━━━━━━
 _Niyansh Pharma B2B Ordering Portal_
 _Support: +91 9316566894_`;
@@ -70,14 +76,23 @@ const buildWhatsAppUrl = (destinationWhatsApp, message) => {
 
 // @desc    Create a new B2B Order & generate WhatsApp dispatch payload
 // @route   POST /api/orders
-// @access  Public
-router.post('/', async (req, res) => {
+// @access  Public / Optional Auth
+router.post('/', optionalProtect, async (req, res) => {
   try {
     const {
       shopName,
       retailerMobile,
       retailerEmail,
       gstin,
+      drugLicense = '',
+      deliveryAddress = '',
+      city = '',
+      pincode = '',
+      deliveryMethod = 'Cold-Chain Wholesale Dispatch',
+      paymentMethod = 'Credit Terms (21 Days)',
+      paymentRef = '',
+      paidAmount = 0,
+      orderNotes = '',
       destinationWhatsApp = '9316566894',
       items,
       discountAmount = 0,
@@ -123,10 +138,15 @@ router.post('/', async (req, res) => {
       calculatedGstAmount += itemGst;
 
       return {
-        product: item.product || null,
+        product: mongoose.Types.ObjectId.isValid(item.product) ? item.product : null,
         productName: item.productName || 'Pharma Product',
         company: item.company || 'DAXIA',
         form: item.form || 'Tablet',
+        packing: item.packing || '',
+        composition: item.composition || '',
+        hsnCode: item.hsnCode || '3004',
+        scheme: item.scheme || '',
+        bonusUnits: Math.max(0, parseInt(item.bonusUnits, 10) || 0),
         boxes,
         unitsPerBox,
         totalUnits,
@@ -144,23 +164,39 @@ router.post('/', async (req, res) => {
       Math.round((finalSubTotal + finalGstAmount - finalDiscount) * 100) / 100
     );
 
+    const validPayStatuses = ['Pending', 'Partially Paid', 'Paid'];
+    const safePaymentStatus = validPayStatuses.includes(paymentStatus) ? paymentStatus : 'Pending';
+    const numericPaid = safePaymentStatus === 'Paid'
+      ? finalGrandTotal
+      : Math.min(finalGrandTotal, Math.max(0, parseFloat(paidAmount) || 0));
+
     const generatedOrderNumber =
       req.body.orderNumber ||
       `NP-ORD-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const order = new Order({
       orderNumber: generatedOrderNumber,
-      shopName,
+      user: req.user ? req.user._id : undefined,
+      shopName: shopName.trim(),
       retailerMobile: cleanMobile,
       retailerEmail: retailerEmail ? retailerEmail.trim() : '',
-      gstin: gstin ? gstin.trim() : '',
+      gstin: gstin ? gstin.trim().toUpperCase() : '',
+      drugLicense: drugLicense ? drugLicense.trim().toUpperCase() : '',
+      deliveryAddress: deliveryAddress ? deliveryAddress.trim() : '',
+      city: city ? city.trim() : '',
+      pincode: pincode ? pincode.toString().replace(/\D/g, '').slice(0, 6) : '',
+      deliveryMethod: deliveryMethod || 'Cold-Chain Wholesale Dispatch',
+      paymentMethod: paymentMethod || 'Credit Terms (21 Days)',
+      paymentRef: paymentRef ? paymentRef.trim() : '',
+      paidAmount: numericPaid,
+      orderNotes: orderNotes ? orderNotes.trim() : '',
       destinationWhatsApp: destinationWhatsApp.trim(),
       items: processedItems,
       subTotal: finalSubTotal,
       gstAmount: finalGstAmount,
       discountAmount: finalDiscount,
       grandTotal: finalGrandTotal,
-      paymentStatus,
+      paymentStatus: safePaymentStatus,
       orderStatus,
     });
 
@@ -175,36 +211,57 @@ router.post('/', async (req, res) => {
         ]
       });
 
+      const invPaid = numericPaid;
+      const invBalance = Math.max(0, Math.round((createdOrder.grandTotal - invPaid) * 100) / 100);
+      const invStatus = invBalance === 0 ? 'Paid' : invPaid > 0 ? 'Partial' : 'Pending';
+
       const invoiceItem = {
         invoiceNumber: createdOrder.orderNumber,
         date: createdOrder.createdAt || new Date(),
         dueDate: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000), // Standard 21 days credit terms
         amount: createdOrder.grandTotal,
-        paidAmount: 0,
-        balance: createdOrder.grandTotal,
-        status: 'Pending',
+        paidAmount: invPaid,
+        balance: invBalance,
+        status: invStatus,
       };
+
+      const ledgerMethod = ['UPI', 'Card', 'NetBanking', 'Cheque', 'Cash'].includes(paymentMethod)
+        ? paymentMethod
+        : 'UPI';
+
+      const paymentEntry = invPaid > 0 ? {
+        paymentId: `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+        date: createdOrder.createdAt || new Date(),
+        amount: invPaid,
+        method: ledgerMethod,
+        transactionRef: paymentRef || createdOrder.orderNumber,
+        notes: `Checkout payment for ${createdOrder.orderNumber}`
+      } : null;
 
       if (!ledger) {
         ledger = new Ledger({
           retailerMobile: cleanMobile,
           shopName: shopName.trim(),
           email: retailerEmail ? retailerEmail.trim() : '',
-          gstin: gstin ? gstin.trim() : '',
+          gstin: gstin ? gstin.trim().toUpperCase() : '',
           totalBilled: createdOrder.grandTotal,
-          totalPaid: 0,
-          outstandingBalance: createdOrder.grandTotal,
+          totalPaid: invPaid,
+          outstandingBalance: invBalance,
           creditLimit: 100000,
           invoices: [invoiceItem],
-          payments: []
+          payments: paymentEntry ? [paymentEntry] : []
         });
       } else {
         const exists = (ledger.invoices || []).some(inv => inv.invoiceNumber === createdOrder.orderNumber);
         if (!exists) {
           ledger.invoices.unshift(invoiceItem);
           ledger.totalBilled = Math.round(((ledger.totalBilled || 0) + createdOrder.grandTotal) * 100) / 100;
-          ledger.outstandingBalance = Math.round(((ledger.outstandingBalance || 0) + createdOrder.grandTotal) * 100) / 100;
-          if (gstin && !ledger.gstin) ledger.gstin = gstin.trim();
+          ledger.totalPaid = Math.round(((ledger.totalPaid || 0) + invPaid) * 100) / 100;
+          ledger.outstandingBalance = Math.round(((ledger.outstandingBalance || 0) + invBalance) * 100) / 100;
+          if (paymentEntry) {
+            ledger.payments.push(paymentEntry);
+          }
+          if (gstin && !ledger.gstin) ledger.gstin = gstin.trim().toUpperCase();
           if (retailerEmail && !ledger.email) ledger.email = retailerEmail.trim();
         }
       }
@@ -337,18 +394,25 @@ router.get('/', optionalProtect, async (req, res) => {
   return res.status(401).json({ success: false, message: 'Please log in to view wholesale orders.' });
 });
 
-// @desc    Get single order by ID
+// Helper to resolve an Order by MongoDB _id or orderNumber
+const findOrderByIdOrNumber = async (idOrNumber, populateProducts = false) => {
+  const key = (idOrNumber || '').toString().trim();
+  if (!key) return null;
+  const query = mongoose.Types.ObjectId.isValid(key)
+    ? Order.findById(key)
+    : Order.findOne({ orderNumber: key });
+  if (populateProducts) {
+    query.populate('items.product', 'name brand company price mrp gstRate packing composition form scheme unitsPerBox minReorderQty imageUrl');
+  }
+  return await query;
+};
+
+// @desc    Get single order by ID or orderNumber
 // @route   GET /api/orders/:id
-// @access  Public
-router.get('/:id', async (req, res) => {
+// @access  Public / Optional Protect
+router.get('/:id', optionalProtect, async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: 'Order not found' });
-    }
-    const order = await Order.findById(req.params.id).populate(
-      'items.product',
-      'name brand company price imageUrl'
-    );
+    const order = await findOrderByIdOrNumber(req.params.id, true);
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
@@ -369,14 +433,72 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// @desc    Update order status (Booked, Confirmed, Dispatched, Delivered)
+// @desc    Cancel a Booked order (by owning retailer or admin)
+// @route   PUT /api/orders/:id/cancel
+// @access  Private (Logged-in Retailer owning order or Admin)
+router.put('/:id/cancel', protect, async (req, res) => {
+  try {
+    const order = await findOrderByIdOrNumber(req.params.id, false);
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const isAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
+    const userPhone = (req.user.phone || '').replace(/\D/g, '').slice(-10);
+    const ownsByUser = order.user && String(order.user) === String(req.user._id);
+    const ownsByPhone = userPhone && order.retailerMobile === userPhone;
+
+    if (!isAdmin && !ownsByUser && !ownsByPhone) {
+      return res.status(403).json({ message: 'You are not authorized to cancel this order' });
+    }
+
+    if (order.orderStatus !== 'Booked') {
+      return res.status(400).json({
+        message: `Cannot cancel order in "${order.orderStatus}" status. Only newly booked orders can be cancelled.`,
+      });
+    }
+
+    order.orderStatus = 'Cancelled';
+    const updatedOrder = await order.save();
+
+    // Reverse unpaid ledger invoice balance for cancelled order
+    try {
+      const ledger = await Ledger.findOne({ retailerMobile: order.retailerMobile });
+      if (ledger && Array.isArray(ledger.invoices)) {
+        const inv = ledger.invoices.find((i) => i.invoiceNumber === order.orderNumber);
+        if (inv && inv.balance > 0) {
+          const unpaidAmt = inv.balance;
+          inv.balance = 0;
+          inv.amount = inv.paidAmount || 0;
+          inv.status = inv.paidAmount > 0 ? 'Paid' : 'Paid';
+          ledger.totalBilled = Math.max(0, Math.round(((ledger.totalBilled || 0) - unpaidAmt) * 100) / 100);
+          ledger.outstandingBalance = Math.max(0, Math.round(((ledger.outstandingBalance || 0) - unpaidAmt) * 100) / 100);
+          await ledger.save();
+        }
+      }
+    } catch (ledgerErr) {
+      console.warn('Notice: Order cancelled but ledger reversal skipped:', ledgerErr.message);
+    }
+
+    res.json({
+      success: true,
+      message: 'Order cancelled successfully',
+      order: updatedOrder,
+    });
+  } catch (error) {
+    console.error('Cancel order error:', error);
+    res.status(500).json({ message: 'Server error cancelling order', error: error.message });
+  }
+});
+
+// @desc    Update order status (Booked, Confirmed, Dispatched, Delivered, Cancelled)
 // @route   PUT /api/orders/:id/status
 // @access  Private / Admin with canManageOrders
 router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders'), async (req, res) => {
   try {
     const { orderStatus, paymentStatus } = req.body;
 
-    const validStatuses = ['Booked', 'Confirmed', 'Dispatched', 'Delivered'];
+    const validStatuses = ['Booked', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'];
     if (orderStatus && !validStatuses.includes(orderStatus)) {
       return res.status(400).json({
         message: `Invalid order status. Allowed values: ${validStatuses.join(', ')}`,
@@ -414,7 +536,7 @@ router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders')
       category: 'ORDER',
       targetId: String(updatedOrder._id),
       targetName: updatedOrder.orderNumber,
-      details: `Updated order status for ${updatedOrder.orderNumber} (${updatedOrder.retailerShopName}) to ${updatedOrder.orderStatus}${paymentStatus ? `, Payment: ${updatedOrder.paymentStatus}` : ''}`
+      details: `Updated order status for ${updatedOrder.orderNumber} (${updatedOrder.shopName}) to ${updatedOrder.orderStatus}${paymentStatus ? `, Payment: ${updatedOrder.paymentStatus}` : ''}`
     });
 
     res.json({

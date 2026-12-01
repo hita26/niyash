@@ -20,6 +20,7 @@ export default function FloatingOrderWidget() {
                       location.pathname.startsWith('/retailer-dashboard') ||
                       location.pathname.startsWith('/quick-order') || 
                       location.pathname.startsWith('/order') || 
+                      location.pathname.startsWith('/checkout') ||
                       location.pathname.startsWith('/outstanding') || 
                       location.pathname.startsWith('/ledger');
 

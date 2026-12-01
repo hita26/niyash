@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import SkeletonLoader from '../components/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -607,6 +607,7 @@ const DEFAULT_COMPANIES = [
 function QuickOrder() {
   const { t } = useLanguage();
   const { isLoggedIn, user, openAuth } = useAuth();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   // Retailer Header Info State
   const [shopName, setShopName] = useState('');
@@ -676,7 +677,12 @@ function QuickOrder() {
     if (!isLoggedIn || products.length === 0) return;
     const syncedItems = products
       .filter((p) => (boxQuantities[p._id] || 0) > 0)
-      .map((p) => ({ product: p, quantity: boxQuantities[p._id] }));
+      .map((p) => ({
+        product: p,
+        quantity: boxQuantities[p._id],
+        isBoxMode: true,
+        unitsPerBox: p.unitsPerBox || 10
+      }));
     try {
       localStorage.setItem('niyansh_enquiry_cart', JSON.stringify(syncedItems));
     } catch (_) {}
@@ -2745,6 +2751,32 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
 
               {/* Multi-Channel Action Buttons */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                {/* 0. Proceed to Full Checkout (Address + Payment + Order Tracking) */}
+                <button
+                  onClick={() => navigate('/checkout')}
+                  disabled={commercialBilling.totalSelectedItems === 0}
+                  style={{
+                    width: '100%',
+                    padding: '12px',
+                    borderRadius: '8px',
+                    fontSize: '0.92rem',
+                    fontWeight: '800',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    backgroundColor: '#ea580c',
+                    color: '#ffffff',
+                    border: 'none',
+                    cursor: commercialBilling.totalSelectedItems === 0 ? 'not-allowed' : 'pointer',
+                    opacity: commercialBilling.totalSelectedItems === 0 ? 0.6 : 1,
+                    boxShadow: '0 4px 12px rgba(234, 88, 12, 0.25)',
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <CreditCard size={16} /> Proceed to Checkout →
+                </button>
+
                 {/* 1. Send Order on WhatsApp */}
                 <button
                   onClick={handleWhatsAppBooking}
@@ -3075,8 +3107,34 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                 </div>
               </div>
 
-              {/* WhatsApp Action */}
+              {/* WhatsApp & Checkout Actions */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  onClick={() => {
+                    setIsMobileSummaryOpen(false);
+                    navigate('/checkout');
+                  }}
+                  disabled={commercialBilling.totalSelectedItems === 0}
+                  style={{
+                    width: '100%',
+                    padding: '12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#ea580c',
+                    color: '#ffffff',
+                    border: 'none',
+                    fontWeight: '800',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    boxShadow: '0 4px 12px rgba(234, 88, 12, 0.25)'
+                  }}
+                >
+                  <CreditCard size={16} /> Proceed to Checkout →
+                </button>
+
                 <button
                   onClick={() => {
                     handleWhatsAppBooking();

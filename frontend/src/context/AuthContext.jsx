@@ -81,7 +81,7 @@ export function AuthProvider({ children }) {
     window.dispatchEvent(new CustomEvent('auth-change', { detail: null }));
 
     // Invalidate protected browser history: if on a protected B2B route, replace location to home
-    const protectedPrefixes = ['/dashboard', '/portal', '/retailer-dashboard', '/quick-order', '/order', '/outstanding', '/ledger'];
+    const protectedPrefixes = ['/dashboard', '/portal', '/retailer-dashboard', '/quick-order', '/order', '/checkout', '/outstanding', '/ledger'];
     if (protectedPrefixes.some(prefix => window.location.pathname.startsWith(prefix))) {
       window.location.replace('/');
     }

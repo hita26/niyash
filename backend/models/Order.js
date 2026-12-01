@@ -44,6 +44,30 @@ const orderItemSchema = new mongoose.Schema({
     required: true,
     default: 0,
   },
+  packing: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  composition: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  hsnCode: {
+    type: String,
+    trim: true,
+    default: '3004',
+  },
+  scheme: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  bonusUnits: {
+    type: Number,
+    default: 0,
+  },
 });
 
 const orderSchema = new mongoose.Schema(
@@ -53,6 +77,10 @@ const orderSchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+    },
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
     },
     shopName: {
       type: String,
@@ -77,6 +105,50 @@ const orderSchema = new mongoose.Schema(
     gstin: {
       type: String,
       trim: true,
+    },
+    drugLicense: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    deliveryAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    city: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    pincode: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    deliveryMethod: {
+      type: String,
+      trim: true,
+      default: 'Cold-Chain Wholesale Dispatch',
+    },
+    paymentMethod: {
+      type: String,
+      trim: true,
+      default: 'Credit Terms (21 Days)',
+    },
+    paymentRef: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
+    orderNotes: {
+      type: String,
+      trim: true,
+      default: '',
     },
     destinationWhatsApp: {
       type: String,
@@ -110,7 +182,7 @@ const orderSchema = new mongoose.Schema(
     },
     orderStatus: {
       type: String,
-      enum: ['Booked', 'Confirmed', 'Dispatched', 'Delivered'],
+      enum: ['Booked', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'],
       default: 'Booked',
     },
   },

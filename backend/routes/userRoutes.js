@@ -1375,19 +1375,20 @@ router.post('/chemists/:id/approve', protect, adminOnly, async (req, res) => {
     chemist.isActive = true;
     chemist.rejectionReason = '';
 
-    const cleanDigits = (chemist.phone || '').replace(/\D/g, '').slice(-4) || '2026';
-    const pwdToSend = req.body.plainPassword || req.body.password || `Niyansh@${cleanDigits}`;
-    chemist.password = pwdToSend;
+    const explicitPassword = (req.body.plainPassword || req.body.password || '').toString().trim();
+    if (explicitPassword) {
+      chemist.password = explicitPassword;
+    }
     await chemist.save();
 
-    // Send Activation Email with username and registered password (properly awaited)
+    // Send Activation Email without overwriting the user's chosen registration password
     try {
       await sendChemistApprovalEmail({
         to: chemist.email,
         name: chemist.name,
         companyName: chemist.companyName,
         email: chemist.email,
-        plainPassword: pwdToSend,
+        plainPassword: explicitPassword,
         drugLicense: chemist.drugLicense1 || chemist.drugLicense || ''
       });
     } catch (mailErr) {
@@ -1489,11 +1490,10 @@ router.post('/chemists/:id/resend-credentials', protect, adminOnly, async (req, 
       return res.status(400).json({ success: false, message: 'Valid recipient email required' });
     }
 
-    const cleanDigits = ((chemist?.phone || req.body.phone || '').replace(/\D/g, '').slice(-4)) || '2026';
-    const pwdToSend = req.body.plainPassword || req.body.password || `Niyansh@${cleanDigits}`;
+    const explicitPassword = (req.body.plainPassword || req.body.password || '').toString().trim();
 
-    if (chemist) {
-      chemist.password = pwdToSend;
+    if (chemist && explicitPassword) {
+      chemist.password = explicitPassword;
       await chemist.save();
     }
 
@@ -1502,7 +1502,7 @@ router.post('/chemists/:id/resend-credentials', protect, adminOnly, async (req, 
       name: chemist?.name || req.body.name || 'Valued Pharmacy Partner',
       companyName: chemist?.companyName || req.body.companyName || 'Retail Pharmacy',
       email: recipient,
-      plainPassword: pwdToSend,
+      plainPassword: explicitPassword,
       drugLicense: chemist?.drugLicense1 || chemist?.drugLicense || req.body.drugLicense || 'Submitted & Verified'
     });
 
@@ -1529,8 +1529,7 @@ router.post('/send-approval-email', protect, adminOnly, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Recipient email is required' });
     }
 
-    const cleanDigits = ((phone || '').replace(/\D/g, '').slice(-4)) || '2026';
-    const pwdToSend = plainPassword || password || `Niyansh@${cleanDigits}`;
+    const pwdToSend = (plainPassword || password || '').toString().trim();
 
     const mailResult = await sendChemistApprovalEmail({
       to: recipient,

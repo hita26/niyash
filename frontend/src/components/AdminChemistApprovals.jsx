@@ -132,25 +132,24 @@ export default function AdminChemistApprovals({ token, showNotification }) {
   const [dispatchingEmail, setDispatchingEmail] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
-  // Helper to determine clean default / registered password
+  // Helper to resolve optional admin-set password (never fabricates a fake default password)
   const getChemistDefaultPassword = (chemist) => {
-    if (chemist.plainPassword) return chemist.plainPassword;
-    const cleanDigits = (chemist.phone || '').replace(/\D/g, '').slice(-4) || '2026';
-    return `Niyansh@${cleanDigits}`;
+    return chemist?.plainPassword || '';
   };
 
   // Helper to generate WhatsApp credentials deep link
   const buildWhatsAppUrl = (chemist, customPassword) => {
     const cleanPhone = (chemist.phone || '').replace(/\D/g, '').replace(/^91/, '');
-    const pwd = customPassword || getChemistDefaultPassword(chemist);
-    const msg = `*NIYANSH PHARMA - ACCOUNT APPROVED & ACTIVE* 🏥\n\nDear ${chemist.name || 'Valued Chemist'},\n\nYour retail chemist wholesale registration for *${chemist.companyName || 'Retail Pharmacy'}* has been officially APPROVED & ACTIVATED!\n\n🔑 *Your B2B Wholesale Login Credentials:*\n🌐 *Portal:* https://niyanshpharma.com\n👤 *Username / Email:* ${chemist.email}\n🔐 *Password:* ${pwd}\n\n✅ *Status:* Active & Wholesale Verified\n📋 *Drug Licenses:* Form 20 & 21 Verified\n\n*Unlocked Privileges:*\n• Confidential PTR Wholesale Rates\n• Trade Schemes (10+1 / 10+2)\n• Express Dispatch Across Saurashtra\n• GST Tax Invoicing & Credit Ledger\n\nDirect Login: https://niyanshpharma.com/?action=login\n\nWholesale Support: +91 99099 23130\n*Niyansh Pharma, Rajkot (Gujarat)*`;
+    const pwd = (customPassword !== undefined ? customPassword : getChemistDefaultPassword(chemist)).trim();
+    const pwdLine = pwd || 'Password set by you during registration';
+    const msg = `*NIYANSH PHARMA - ACCOUNT APPROVED & ACTIVE* 🏥\n\nDear ${chemist.name || 'Valued Chemist'},\n\nYour retail chemist wholesale registration for *${chemist.companyName || 'Retail Pharmacy'}* has been officially APPROVED & ACTIVATED!\n\n🔑 *Your B2B Wholesale Login Credentials:*\n🌐 *Portal:* https://niyanshpharma.com\n👤 *Username / Email:* ${chemist.email}\n🔐 *Password:* ${pwdLine}\n\n✅ *Status:* Active & Wholesale Verified\n📋 *Drug Licenses:* Form 20 & 21 Verified\n\n*Unlocked Privileges:*\n• Confidential PTR Wholesale Rates\n• Trade Schemes (10+1 / 10+2)\n• Express Dispatch Across Saurashtra\n• GST Tax Invoicing & Credit Ledger\n\nDirect Login: https://niyanshpharma.com/?action=login\n\nWholesale Support: +91 99099 23130\n*Niyansh Pharma, Rajkot (Gujarat)*`;
     return `https://api.whatsapp.com/send?phone=91${cleanPhone}&text=${encodeURIComponent(msg)}`;
   };
 
   // Core email dispatch engine with triple redundancy (GoDaddy PHP mailer + Node SMTP + Backend API)
-  const triggerSendEmail = async (chemist, customPassword) => {
+  const triggerSendEmail = async (chemist, customPassword, skipServerResend = false) => {
     setDispatchingEmail(true);
-    const pwdToSend = customPassword || getChemistDefaultPassword(chemist);
+    const pwdToSend = (customPassword !== undefined ? customPassword : getChemistDefaultPassword(chemist)).trim();
     const payload = {
       to: chemist.email,
       name: chemist.name,
@@ -203,8 +202,8 @@ export default function AdminChemistApprovals({ token, showNotification }) {
       }
     }
 
-    // 3. Update backend chemist credentials record if ID present
-    if (chemist._id && chemist._id.length === 24) {
+    // 3. Update backend chemist credentials record only when explicitly resending or updating password
+    if (!skipServerResend && chemist._id && chemist._id.length === 24) {
       try {
         await fetch(`/api/users/chemists/${chemist._id}/resend-credentials`, {
           method: 'POST',
@@ -219,16 +218,21 @@ export default function AdminChemistApprovals({ token, showNotification }) {
 
     setDispatchingEmail(false);
 
-    // Update local chemist state with confirmed plainPassword
+    // Update local chemist state (preserve existing password unless an override was explicitly set)
     setChemists(prev => prev.map(c => c._id === chemist._id ? { 
       ...c, 
-      plainPassword: pwdToSend, 
+      ...(pwdToSend ? { plainPassword: pwdToSend } : {}),
       isApproved: true, 
       status: 'approved', 
       isActive: true 
     } : c));
 
-    notify(`🎉 Wholesale credentials email sent to ${chemist.email}! (User: ${chemist.email}, Pass: ${pwdToSend})`, 'success');
+    notify(
+      pwdToSend
+        ? `🎉 Wholesale credentials email sent to ${chemist.email}! (Password updated)`
+        : `🎉 Wholesale approval email sent to ${chemist.email}! (User keeps registration password)`,
+      'success'
+    );
     return delivered;
   };
 
@@ -259,16 +263,12 @@ export default function AdminChemistApprovals({ token, showNotification }) {
     fetchChemists();
   }, []);
 
-  // Execute Approve Chemist (Called from in-place inline confirmation)
+  // Execute Approve Chemist (Called from in-place inline confirmation — never overwrites user's registration password)
   const executeApprove = async (chemist) => {
     setConfirmApproveId(null);
     setActionLoading(true);
-    const pwd = getChemistDefaultPassword(chemist);
     try {
-      // 1. Immediately trigger official approval email with credentials
-      await triggerSendEmail(chemist, pwd);
-
-      // 2. Mark approved on server
+      // 1. Mark approved on server (without overwriting user's chosen registration password)
       const headers = { 
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -276,8 +276,11 @@ export default function AdminChemistApprovals({ token, showNotification }) {
       await fetch(`/api/users/chemists/${chemist._id}/approve`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ plainPassword: pwd })
+        body: JSON.stringify({})
       });
+
+      // 2. Dispatch official approval notification email (preserving registration password)
+      await triggerSendEmail(chemist, '', true);
     } catch (err) {
       console.warn('Approve network notice, updating locally:', err);
     } finally {
@@ -286,7 +289,6 @@ export default function AdminChemistApprovals({ token, showNotification }) {
         isApproved: true, 
         status: 'approved', 
         isActive: true, 
-        plainPassword: pwd, 
         rejectionReason: '' 
       } : c));
       setActionLoading(false);
@@ -971,16 +973,16 @@ export default function AdminChemistApprovals({ token, showNotification }) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <span style={{ color: '#64748b', fontSize: '0.75rem' }}>Pass:</span>
                         <span style={{ 
-                          backgroundColor: '#fef3c7', 
-                          color: '#b45309', 
+                          backgroundColor: c.plainPassword ? '#fef3c7' : '#e0f2fe', 
+                          color: c.plainPassword ? '#b45309' : '#0369a1', 
                           padding: '1px 6px', 
                           borderRadius: '4px', 
-                          fontFamily: 'monospace', 
-                          fontWeight: '800', 
-                          fontSize: '0.82rem',
-                          border: '1px solid #fde68a' 
+                          fontFamily: c.plainPassword ? 'monospace' : 'inherit', 
+                          fontWeight: '700', 
+                          fontSize: '0.76rem',
+                          border: c.plainPassword ? '1px solid #fde68a' : '1px solid #bae6fd' 
                         }}>
-                          {c.plainPassword || getChemistDefaultPassword(c)}
+                          {c.plainPassword || 'Set by User at Registration'}
                         </span>
                       </div>
                     </div>
@@ -1362,30 +1364,30 @@ export default function AdminChemistApprovals({ token, showNotification }) {
               {/* Password Input & Customizer */}
               <div>
                 <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Account Password (Editable)
+                  Reset Password (Optional — Leave Blank to Keep User&apos;s Password)
                 </label>
                 <div style={{ position: 'relative' }}>
                   <input
                     type="text"
                     value={editingPassword}
                     onChange={(e) => setEditingPassword(e.target.value)}
-                    placeholder="Enter password..."
+                    placeholder="Leave blank to keep user's registration password..."
                     style={{
                       width: '100%',
                       padding: '10px 12px',
                       borderRadius: '8px',
                       border: '1.5px solid #f59e0b',
-                      fontSize: '0.95rem',
-                      fontFamily: 'monospace',
-                      fontWeight: '800',
+                      fontSize: '0.9rem',
+                      fontFamily: editingPassword ? 'monospace' : 'inherit',
+                      fontWeight: '700',
                       color: '#b45309',
                       backgroundColor: '#fefce8',
                       boxSizing: 'border-box'
                     }}
                   />
                 </div>
-                <span style={{ fontSize: '0.73rem', color: '#94a3b8', marginTop: '4px', display: 'block' }}>
-                  💡 This password will be transmitted in the official approval email and WhatsApp dispatch message.
+                <span style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
+                  💡 If left blank, the chemist logs in with the exact password they set during registration. Enter text only if you want to reset their password.
                 </span>
               </div>
             </div>
@@ -1448,7 +1450,8 @@ export default function AdminChemistApprovals({ token, showNotification }) {
                 <button
                   type="button"
                   onClick={() => {
-                    const text = `Niyansh Pharma Wholesale Login\nPortal: https://niyanshpharma.com\nUsername: ${credentialsModalChemist.email}\nPassword: ${editingPassword}`;
+                    const pwdText = editingPassword.trim() || 'Password set by you during registration';
+                    const text = `Niyansh Pharma Wholesale Login\nPortal: https://niyanshpharma.com\nUsername: ${credentialsModalChemist.email}\nPassword: ${pwdText}`;
                     navigator.clipboard.writeText(text);
                     setCopiedKey(true);
                     setTimeout(() => setCopiedKey(false), 2500);

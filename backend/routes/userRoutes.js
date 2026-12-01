@@ -358,13 +358,15 @@ router.post('/login', async (req, res) => {
     }
 
     const input = (email || '').toLowerCase().trim();
+    const normalizedEmail = input;
+    const escapedInput = input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const cleanPhone = input.replace(/\D/g, '').slice(-10);
 
     // 1. Look up user by email, phone, or standard admin identifiers
     let user = await User.findOne({
       $or: [
         { email: input },
-        { email: new RegExp(`^${input}$`, 'i') },
+        { email: new RegExp(`^${escapedInput}$`, 'i') },
         ...(cleanPhone && cleanPhone.length === 10 ? [{ phone: cleanPhone }] : []),
         ...(input === 'admin' ? [{ email: 'admin@niyanshpharma.com' }, { role: 'admin' }] : []),
         ...(input === 'superadmin' ? [{ email: 'info@niyanshpharma.com' }, { role: 'superadmin' }] : []),

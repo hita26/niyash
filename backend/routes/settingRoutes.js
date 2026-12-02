@@ -20,11 +20,11 @@ const DEFAULT_CONTACT_SETTINGS = {
 };
 
 const DEFAULT_PAYMENT_SETTINGS = {
-  merchantUpiId: '9316566894@okbizaxis',
+  merchantUpiId: '9909923130@kotak',
   accountNumber: '924020012345678',
   ifscCode: 'UTIB0000123',
-  accountName: 'Niyansh Pharma Wholesale',
-  bankName: 'Axis Bank Ltd, University Road Branch',
+  accountName: 'NIYANSH PHARMA',
+  bankName: 'Kotak Mahindra Bank (UPI) / Wholesale Account',
   paymentNotes: 'Please mention your Chemist / Pharmacy Name & Order ID in UPI or NEFT transaction remarks.'
 };
 

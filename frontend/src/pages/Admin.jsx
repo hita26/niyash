@@ -2831,7 +2831,7 @@ _For assistance: +91 9316566894_`;
 
     // Client fallback link
     const statementDate = formatDate(new Date());
-    const upiLink = `upi://pay?pa=9316566894@okbizaxis&pn=Niyansh%20Pharma&am=${ledger.outstandingBalance || 0}&cu=INR&tn=Ledger%20Settlement`;
+    const upiLink = `upi://pay?pa=9909923130@kotak&pn=NIYANSH%20PHARMA&am=${ledger.outstandingBalance || 0}&cu=INR&tn=Ledger%20Settlement`;
     const overdueInvoices = (ledger.invoices || []).filter(inv => inv.balance > 0 && inv.status === 'Overdue');
     const overdueText = overdueInvoices.length > 0 
       ? `\n*OVERDUE NOTICE:* ${overdueInvoices.length} overdue invoice(s) totaling ${formatCurrency(overdueInvoices.reduce((s, i) => s + i.balance, 0))}. Please clear immediately.`
@@ -2850,7 +2850,7 @@ _For assistance: +91 9316566894_`;
 • Credit Limit: ${formatCurrency(ledger.creditLimit)}${overdueText}
 
 *INSTANT PAYMENT LINK:*
-UPI: 9316566894@okbizaxis
+UPI: 9909923130@kotak
 Pay: ${upiLink}
 ━━━━━━━━━━━━━━━━━━━━
 _Niyansh Pharma Accounts Desk_

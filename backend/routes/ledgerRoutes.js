@@ -62,7 +62,7 @@ const buildStatementText = (ledger) => {
     )
     .join('\n');
 
-  const upiLink = `upi://pay?pa=9316566894@okbizaxis&pn=Niyansh%20Pharma&am=${ledger.outstandingBalance || 0}&cu=INR&tn=Ledger%20Settlement`;
+  const upiLink = `upi://pay?pa=9909923130@kotak&pn=NIYANSH%20PHARMA&am=${ledger.outstandingBalance || 0}&cu=INR&tn=Ledger%20Settlement`;
 
   const text = `📊 *STATEMENT OF ACCOUNT - NIYANSH PHARMA*
 ━━━━━━━━━━━━━━━━━━━━
@@ -81,7 +81,7 @@ const buildStatementText = (ledger) => {
 ${recentInvoices || '• No invoices recorded'}
 
 *INSTANT PAYMENT VIA UPI:*
-UPI ID: 9316566894@okbizaxis
+UPI ID: 9909923130@kotak
 Pay Link: ${upiLink}
 ━━━━━━━━━━━━━━━━━━━━
 _Niyansh Pharma Wholesale & Distribution_

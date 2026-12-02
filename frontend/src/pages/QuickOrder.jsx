@@ -3484,7 +3484,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                       Instant Dues Settlement (0% Surcharge)
                     </div>
                     <div style={{ fontSize: '0.92rem', fontWeight: '800', marginTop: '2px' }}>
-                      UPI ID: 9316566894@okbizaxis
+                      UPI ID: 9909923130@kotak (NIYANSH PHARMA)
                     </div>
                     <div style={{ fontSize: '0.75rem', color: '#e0f2fe', marginTop: '2px' }}>
                       Pay using Google Pay, PhonePe, Paytm, or BHIM UPI
@@ -3493,7 +3493,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
 
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <a
-                      href={`upi://pay?pa=9316566894@okbizaxis&pn=Niyansh%20Pharma&am=${ledgerData.outstandingBalance || 0}&cu=INR&tn=Wholesale%20Ledger%20Settlement`}
+                      href={`upi://pay?pa=9909923130@kotak&pn=NIYANSH%20PHARMA&am=${ledgerData.outstandingBalance || 0}&cu=INR&tn=Wholesale%20Ledger%20Settlement`}
                       style={{
                         padding: '9px 16px',
                         backgroundColor: '#22c55e',

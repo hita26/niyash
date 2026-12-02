@@ -497,7 +497,7 @@ export default function OutstandingLedger({ user }) {
 • Credit Limit: ${formatINR(ledgerData.creditLimit)}
 • Available Credit: ${formatINR(Math.max(0, (ledgerData.creditLimit || 100000) - (ledgerData.outstandingBalance || 0)))}
 
-*Pay Instantly via UPI:* 9316566894@okbizaxis
+*Pay Instantly via UPI:* 9909923130@kotak (NIYANSH PHARMA)
 ━━━━━━━━━━━━━━━━━━━━
 _Niyansh Pharma Wholesale & Distribution • Rajkot_`;
 
@@ -528,7 +528,7 @@ Wholesale Bank Details:
 Axis Bank, Rajkot Main Branch
 Account Number: 923020048192019
 IFSC Code: UTIB0000123
-UPI ID: 9316566894@okbizaxis
+UPI ID: 9909923130@kotak (NIYANSH PHARMA - Kotak Mahindra Bank)
 
 For billing queries, call +91 9316566894 or reply to this email.
 

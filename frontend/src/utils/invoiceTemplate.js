@@ -327,7 +327,7 @@ export function buildWholesaleInvoiceHtml({
         <div class="box-title">Dispatch &amp; Payment Terms</div>
         <div><strong>Dispatch Hub:</strong> Niyansh Pharma Logistics Desk, Rajkot</div>
         <div><strong>Payment Mode:</strong> Bank NEFT / RTGS / Instant UPI</div>
-        <div><strong>UPI ID:</strong> 9316566894@okbizaxis</div>
+        <div><strong>UPI ID:</strong> 9909923130@kotak (NIYANSH PHARMA)</div>
         <div><strong>Credit Terms:</strong> Standard 21-Day Trade Credit</div>
       </div>
     </div>

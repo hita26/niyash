@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
+import { MotionConfig } from 'framer-motion';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -622,17 +623,19 @@ function AppContent() {
 
 function App() {
   return (
-    <Router>
-      <LanguageProvider>
-        <ThemeProvider>
-          <AuthProvider>
-            <ErrorBoundary>
-              <AppContent />
-            </ErrorBoundary>
-          </AuthProvider>
-        </ThemeProvider>
-      </LanguageProvider>
-    </Router>
+    <MotionConfig reducedMotion="user">
+      <Router>
+        <LanguageProvider>
+          <ThemeProvider>
+            <AuthProvider>
+              <ErrorBoundary>
+                <AppContent />
+              </ErrorBoundary>
+            </AuthProvider>
+          </ThemeProvider>
+        </LanguageProvider>
+      </Router>
+    </MotionConfig>
   );
 }
 

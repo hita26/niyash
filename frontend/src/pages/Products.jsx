@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import ProductCard from '../components/ProductCard';
 import SkeletonLoader from '../components/SkeletonLoader';
 import { Filter, SlidersHorizontal, ArrowUpDown, RefreshCcw, X, ChevronLeft, ChevronRight, Building2, Search } from 'lucide-react';
@@ -9,6 +10,7 @@ import { useLanguage } from '../context/LanguageContext';
 function Products({ addToCart, searchTerm, setSearchTerm }) {
   const { t, translateCategory, translateDosageForm } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [gridRef] = useAutoAnimate({ duration: 220, easing: 'ease-out' });
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
@@ -738,7 +740,7 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
             </div>
           ) : (
             <>
-              <div className="responsive-product-grid">
+              <div ref={gridRef} className="responsive-product-grid">
                 {products.map((product) => (
                   <ProductCard key={product._id} product={product} addToCart={addToCart} />
                 ))}

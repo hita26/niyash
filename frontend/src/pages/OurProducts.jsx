@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import ProductCard from '../components/ProductCard';
 import SkeletonLoader from '../components/SkeletonLoader';
 import { 
@@ -12,6 +13,7 @@ import { useLanguage } from '../context/LanguageContext';
 export default function OurProducts({ addToCart, searchTerm, setSearchTerm }) {
   const { t, language } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [gridRef] = useAutoAnimate({ duration: 220, easing: 'ease-out' });
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -336,7 +338,7 @@ export default function OurProducts({ addToCart, searchTerm, setSearchTerm }) {
         ) : paginatedProducts.length > 0 ? (
           /* PRODUCTS GRID */
           <>
-            <div className="responsive-product-grid">
+            <div ref={gridRef} className="responsive-product-grid">
               {paginatedProducts.map((product) => (
                 <ProductCard 
                   key={product._id || product.sku} 

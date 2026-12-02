@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { cleanPharmaText, getEffectiveMrp, getEffectivePtr, getMarginPercent } from '../utils/pricing';
@@ -46,6 +48,7 @@ export default function RetailerDashboard({ reorderToCart }) {
   const { user, token, logout, openAuth, isLoggedIn } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [ordersListRef] = useAutoAnimate({ duration: 200, easing: 'ease-out' });
 
   // Active Tab: 'orders' | 'invoices' | 'schemes' (synced with URL)
   const initialTab = searchParams.get('tab') || 'orders';
@@ -814,10 +817,11 @@ export default function RetailerDashboard({ reorderToCart }) {
           <button
             onClick={() => handleTabChange('orders')}
             style={{
+              position: 'relative',
               padding: '8px 14px',
               borderRadius: '10px',
               border: 'none',
-              background: activeTab === 'orders' ? 'var(--primary-blue, #0c3d6c)' : 'transparent',
+              background: 'transparent',
               color: activeTab === 'orders' ? '#ffffff' : 'var(--text-medium, #64748b)',
               fontSize: '0.82rem',
               fontWeight: '700',
@@ -827,21 +831,35 @@ export default function RetailerDashboard({ reorderToCart }) {
               gap: '6px',
               whiteSpace: 'nowrap',
               flexShrink: 0,
-              boxShadow: activeTab === 'orders' ? '0 2px 8px rgba(12, 61, 108, 0.25)' : 'none',
-              transition: 'all 0.18s ease'
+              transition: 'color 0.18s ease'
             }}
           >
-            <Package size={15} />
-            <span>{t('retailerDashboard.tabMyOrders', 'My Wholesale Orders')} ({orders.length})</span>
+            {activeTab === 'orders' && (
+              <motion.span
+                layoutId="retailer-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '10px',
+                  background: 'var(--primary-blue, #0c3d6c)',
+                  boxShadow: '0 2px 8px rgba(12, 61, 108, 0.25)',
+                  zIndex: 0
+                }}
+              />
+            )}
+            <Package size={15} style={{ position: 'relative', zIndex: 1 }} />
+            <span style={{ position: 'relative', zIndex: 1 }}>{t('retailerDashboard.tabMyOrders', 'My Wholesale Orders')} ({orders.length})</span>
           </button>
 
           <button
             onClick={() => handleTabChange('invoices')}
             style={{
+              position: 'relative',
               padding: '8px 14px',
               borderRadius: '10px',
               border: 'none',
-              background: activeTab === 'invoices' ? 'var(--primary-blue, #0c3d6c)' : 'transparent',
+              background: 'transparent',
               color: activeTab === 'invoices' ? '#ffffff' : 'var(--text-medium, #64748b)',
               fontSize: '0.82rem',
               fontWeight: '700',
@@ -851,21 +869,35 @@ export default function RetailerDashboard({ reorderToCart }) {
               gap: '6px',
               whiteSpace: 'nowrap',
               flexShrink: 0,
-              boxShadow: activeTab === 'invoices' ? '0 2px 8px rgba(12, 61, 108, 0.25)' : 'none',
-              transition: 'all 0.18s ease'
+              transition: 'color 0.18s ease'
             }}
           >
-            <FileText size={15} />
-            <span>{t('retailerDashboard.tabInvoicesStatements', 'Invoices & Statements')} ({ledger?.invoices?.length || 0})</span>
+            {activeTab === 'invoices' && (
+              <motion.span
+                layoutId="retailer-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '10px',
+                  background: 'var(--primary-blue, #0c3d6c)',
+                  boxShadow: '0 2px 8px rgba(12, 61, 108, 0.25)',
+                  zIndex: 0
+                }}
+              />
+            )}
+            <FileText size={15} style={{ position: 'relative', zIndex: 1 }} />
+            <span style={{ position: 'relative', zIndex: 1 }}>{t('retailerDashboard.tabInvoicesStatements', 'Invoices & Statements')} ({ledger?.invoices?.length || 0})</span>
           </button>
 
           <button
             onClick={() => handleTabChange('schemes')}
             style={{
+              position: 'relative',
               padding: '8px 14px',
               borderRadius: '10px',
               border: 'none',
-              background: activeTab === 'schemes' ? '#ea580c' : 'transparent',
+              background: 'transparent',
               color: activeTab === 'schemes' ? '#ffffff' : 'var(--text-medium, #64748b)',
               fontSize: '0.82rem',
               fontWeight: '700',
@@ -875,12 +907,25 @@ export default function RetailerDashboard({ reorderToCart }) {
               gap: '6px',
               whiteSpace: 'nowrap',
               flexShrink: 0,
-              boxShadow: activeTab === 'schemes' ? '0 2px 8px rgba(234, 88, 12, 0.3)' : 'none',
-              transition: 'all 0.18s ease'
+              transition: 'color 0.18s ease'
             }}
           >
-            <Sparkles size={15} />
-            <span>{t('retailerDashboard.tabHighMarginSchemes', 'High-Margin Schemes & PTR Rates')}</span>
+            {activeTab === 'schemes' && (
+              <motion.span
+                layoutId="retailer-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '10px',
+                  background: '#ea580c',
+                  boxShadow: '0 2px 8px rgba(234, 88, 12, 0.3)',
+                  zIndex: 0
+                }}
+              />
+            )}
+            <Sparkles size={15} style={{ position: 'relative', zIndex: 1 }} />
+            <span style={{ position: 'relative', zIndex: 1 }}>{t('retailerDashboard.tabHighMarginSchemes', 'High-Margin Schemes & PTR Rates')}</span>
           </button>
         </div>
 
@@ -1027,7 +1072,7 @@ export default function RetailerDashboard({ reorderToCart }) {
                 </div>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div ref={ordersListRef} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {filteredOrders.map((order) => {
                   const statusColors = {
                     Booked: { bg: '#eff6ff', text: '#1d4ed8', border: '#bfdbfe' },

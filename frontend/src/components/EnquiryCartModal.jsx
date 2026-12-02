@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   X,
   Trash2,
@@ -70,8 +72,7 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
   }, [user]);
 
   const cartSummary = useMemo(() => computeCartSummary(cartItems, user), [cartItems, user]);
-
-  if (!isOpen) return null;
+  const [cartListRef] = useAutoAnimate({ duration: 200, easing: 'ease-out' });
 
   const totalValuation = cartSummary.taxableSubtotal;
 
@@ -194,14 +195,28 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
   };
 
   return (
-    <div className="sidebar-backdrop" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Wholesale Cart Drawer"
-        className="sidebar-panel"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          className="sidebar-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Wholesale Cart Drawer"
+            className="sidebar-panel"
+            style={{ animation: 'none' }}
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 36, mass: 0.9 }}
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Header */}
         <div className="sidebar-header" style={{ gap: '8px' }}>
           <h2 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, margin: 0 }}>
@@ -284,7 +299,7 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
               )}
 
               {/* Cart Items list */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div ref={cartListRef} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {cartSummary.lineItems.map((line) => {
                   const p = line.productObj || {};
                   const belowMoq = line.boxes < line.minReorderQty;
@@ -703,8 +718,10 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
             </div>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

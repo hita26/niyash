@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   ShoppingBag,
   Trash2,
@@ -26,6 +27,7 @@ export default function Cart({ cartItems = [], updateQuantity, removeFromCart, c
   const { user, openAuth } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const [cartItemsRef] = useAutoAnimate({ duration: 200, easing: 'ease-out' });
 
   const summary = useMemo(() => computeCartSummary(cartItems, user), [cartItems, user]);
   const formatINR = (val) => `₹${(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -141,6 +143,7 @@ export default function Cart({ cartItems = [], updateQuantity, removeFromCart, c
                 </div>
               )}
 
+              <div ref={cartItemsRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {summary.lineItems.map((line) => {
                 const p = line.productObj || {};
                 const belowMoq = line.boxes < line.minReorderQty;
@@ -238,6 +241,7 @@ export default function Cart({ cartItems = [], updateQuantity, removeFromCart, c
                   </div>
                 );
               })}
+              </div>
             </div>
 
             {/* Right: Sticky Summary */}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Command } from 'cmdk';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -103,22 +104,31 @@ export default function CommandPalette({ onOpenCart }) {
     fn();
   };
 
-  if (!open) return null;
-
   return (
-    <div
-      className="np-cmdk-overlay"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closePalette();
-      }}
-    >
-      <div
-        className="np-cmdk-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Quick Navigation and Medicine Search"
-      >
-        <Command shouldFilter={true} label="Niyansh Pharma Command Menu">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="np-cmdk-overlay"
+          style={{ animation: 'none' }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePalette();
+          }}
+        >
+          <motion.div
+            className="np-cmdk-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick Navigation and Medicine Search"
+            initial={{ opacity: 0, scale: 0.97, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.98, y: -4 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <Command shouldFilter={true} label="Niyansh Pharma Command Menu">
           <div className="np-cmdk-header">
             <Search size={18} style={{ color: 'var(--primary-blue, #0c3d6c)', flexShrink: 0 }} />
             <Command.Input
@@ -323,8 +333,10 @@ export default function CommandPalette({ onOpenCart }) {
               Close <kbd className="np-cmdk-kbd">Esc</kbd>
             </span>
           </div>
-        </Command>
-      </div>
-    </div>
+            </Command>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

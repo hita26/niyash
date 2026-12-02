@@ -226,3 +226,24 @@
     bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* Minimal Tactile Micro-Interactions (GPU-friendly, respects reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .product-card,
+  .dashboard-kpi-card,
+  .np-analytics-card {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+
+  @media (hover: hover) {
+    .dashboard-kpi-card:hover,
+    .np-analytics-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px -6px rgba(12, 61, 108, 0.12);
+    }
+  }
+}

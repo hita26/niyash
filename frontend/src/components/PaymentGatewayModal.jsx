@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   X,
   ShieldCheck,
@@ -218,15 +219,52 @@ export default function PaymentGatewayModal({
     setCardType('Visa');
   };
 
-  // UPI QR and Deep Link strings
+  // UPI QR and Deep Link strings (always pre-fills exact payable amount for 9909923130@kotak)
   const merchantUpiId = paymentSettings.merchantUpiId || '9909923130@kotak';
   const merchantName = paymentSettings.accountName || 'NIYANSH PHARMA';
-  const safePayAmount = Math.max(1, amountToPay || 0).toFixed(2);
+  const numericPayAmount = Number(amountToPay) || 0;
+  const safePayAmount = numericPayAmount > 0 ? numericPayAmount.toFixed(2) : '';
   const upiTransactionNote = invoiceNumber
-    ? `Settlement Inv ${invoiceNumber}`
-    : `Ledger Settlement ${retailerInfo.shopName || ''}`.trim();
-  const upiDeepLink = `upi://pay?pa=${merchantUpiId}&pn=${encodeURIComponent(merchantName)}&am=${safePayAmount}&cu=INR&tn=${encodeURIComponent(upiTransactionNote)}`;
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiDeepLink)}&margin=6`;
+    ? `Inv ${invoiceNumber}`
+    : `Niyansh Pharma ${retailerInfo.shopName || 'Order'}`.trim().slice(0, 50);
+  const upiDeepLink = `upi://pay?pa=${encodeURIComponent(merchantUpiId)}&pn=${encodeURIComponent(merchantName)}${safePayAmount ? `&am=${safePayAmount}` : ''}&cu=INR&tn=${encodeURIComponent(upiTransactionNote)}`;
+  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(upiDeepLink)}&margin=6`;
+  const [localQrDataUrl, setLocalQrDataUrl] = useState('');
+  const [qrSecondsLeft, setQrSecondsLeft] = useState(600);
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(upiDeepLink, {
+      width: 260,
+      margin: 2,
+      errorCorrectionLevel: 'H',
+      color: { dark: '#000000', light: '#ffffff' }
+    })
+      .then((url) => {
+        if (active) setLocalQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setLocalQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [upiDeepLink]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'upi' || gatewayStage !== 'input') return;
+    setQrSecondsLeft(600);
+    const timer = setInterval(() => {
+      setQrSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isOpen, activeTab, gatewayStage, amountToPay]);
+
+  const formatQrTimer = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
 
   const copyToClipboard = (text, type) => {
     if (navigator?.clipboard?.writeText) {
@@ -837,74 +875,142 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
                       alignItems: 'center'
                     }}
                   >
-                    {/* Single Unified Official Kotak QR Code Container */}
+                    {/* Single Unified Kotak / Niyansh Pharma Dynamic Amount QR Card */}
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
                       <div
                         style={{
+                          width: '100%',
+                          maxWidth: '260px',
                           backgroundColor: '#ffffff',
-                          padding: '10px',
                           borderRadius: '14px',
-                          boxShadow: '0 4px 14px rgba(0,0,0,0.07)',
-                          border: '1.5px solid #cbd5e1',
-                          position: 'relative',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: '8px'
+                          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.12)',
+                          border: '1px solid #e2e8f0',
+                          overflow: 'hidden'
                         }}
                       >
-                        <div style={{
-                          width: '100%',
-                          padding: '4px 10px',
-                          borderRadius: '8px',
-                          backgroundColor: '#eff6ff',
-                          border: '1px solid #bfdbfe',
-                          fontSize: '0.78rem',
-                          fontWeight: 800,
-                          color: '#0c3d6c'
-                        }}>
-                          Pay {formatINR(amountToPay)} to NIYANSH PHARMA
+                        {/* Top Payee Bar */}
+                        <div style={{ padding: '8px 12px', backgroundColor: '#ffffff', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                          <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#003874', letterSpacing: '0.3px' }}>
+                            KOTAK UPI
+                          </span>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {merchantName}
+                          </span>
                         </div>
-                        <img
-                          src="/kotak-upi-qr.jpg"
-                          alt="Niyansh Pharma Kotak Mahindra Bank UPI QR (9909923130@kotak)"
-                          style={{ width: '190px', height: 'auto', maxHeight: '280px', objectFit: 'contain', display: 'block', borderRadius: '8px' }}
-                          onError={(e) => {
-                            if (!e.target.dataset.fallbackUsed) {
-                              e.target.dataset.fallbackUsed = 'true';
-                              e.target.src = qrCodeUrl;
-                            } else {
-                              e.target.style.display = 'none';
-                              if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
-                            }
-                          }}
-                        />
-                        <div
-                          style={{
-                            width: '170px',
-                            height: '170px',
-                            display: 'none',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: '#f1f5f9',
-                            borderRadius: '8px',
-                            flexDirection: 'column',
-                            gap: '8px'
-                          }}
-                        >
-                          <QrCode size={40} color="#0c3d6c" />
-                          <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#475569' }}>UPI: {merchantUpiId}</span>
+
+                        {/* Dark QR Frame */}
+                        <div style={{ backgroundColor: '#09090b', padding: '14px 16px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f8fafc', letterSpacing: '0.2px' }}>
+                            Scan and Pay using any UPI app
+                          </div>
+
+                          <div style={{ backgroundColor: '#ffffff', padding: '8px', borderRadius: '6px', position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <img
+                              src={localQrDataUrl || qrCodeUrl}
+                              alt={`Pay ₹${numericPayAmount.toFixed(2)} to ${merchantName} (${merchantUpiId})`}
+                              style={{ width: '176px', height: '176px', objectFit: 'contain', display: 'block' }}
+                              onError={(e) => {
+                                if (!e.target.dataset.fallbackUsed) {
+                                  e.target.dataset.fallbackUsed = 'true';
+                                  e.target.src = '/kotak-upi-qr.jpg';
+                                } else {
+                                  e.target.style.display = 'none';
+                                  if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                }
+                              }}
+                            />
+                            <div
+                              style={{
+                                width: '176px',
+                                height: '176px',
+                                display: 'none',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: '#f1f5f9',
+                                borderRadius: '6px',
+                                flexDirection: 'column',
+                                gap: '8px'
+                              }}
+                            >
+                              <QrCode size={40} color="#0c3d6c" />
+                              <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#475569' }}>UPI: {merchantUpiId}</span>
+                            </div>
+
+                            {/* Small Center Kotak-style Badge (ECC Level H keeps QR 100% scannable) */}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '50%',
+                                backgroundColor: '#09090b',
+                                border: '2.5px solid #ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
+                                pointerEvents: 'none'
+                              }}
+                            >
+                              <span style={{ color: '#ffffff', fontSize: '0.68rem', fontWeight: 900, letterSpacing: '-0.5px' }}>
+                                NP
+                              </span>
+                            </div>
+                          </div>
+
+                          <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#ffffff', letterSpacing: '0.2px' }} className="tabular-nums">
+                            Payment of ₹ {numericPayAmount.toFixed(2)}
+                          </div>
+                        </div>
+
+                        {/* Supported Apps Strip */}
+                        <div style={{ padding: '8px 10px', backgroundColor: '#ffffff', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', fontSize: '0.72rem', fontWeight: 700, color: '#334155' }}>
+                            <span>G Pay</span>
+                            <span style={{ color: '#cbd5e1' }}>•</span>
+                            <span style={{ color: '#5f259f' }}>PhonePe</span>
+                            <span style={{ color: '#cbd5e1' }}>•</span>
+                            <span style={{ color: '#002970' }}>Paytm</span>
+                            <span style={{ color: '#cbd5e1' }}>•</span>
+                            <span style={{ color: '#f97316' }}>BHIM</span>
+                          </div>
+                          <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600 }}>
+                            UPI ID: {merchantUpiId}
+                          </div>
                         </div>
                       </div>
-                      <span style={{ marginTop: '8px', fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
-                        {t('payment.scanToPay', 'Scan Kotak QR Code using any UPI App')}
-                      </span>
-                      <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                        {['GPay', 'PhonePe', 'Paytm', 'BHIM'].map((app) => (
-                          <span key={app} style={{ fontSize: '0.7rem', backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                            {app}
-                          </span>
-                        ))}
+
+                      {/* QR Validity Countdown + Green Progress Bar */}
+                      <div style={{ width: '100%', maxWidth: '280px', marginTop: '10px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '5px' }}>
+                          {qrSecondsLeft > 0 ? (
+                            <>
+                              QR code is valid for <span style={{ color: '#dc2626', fontWeight: 800 }}>{formatQrTimer(qrSecondsLeft)}</span> minutes
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setQrSecondsLeft(600)}
+                              style={{ background: 'none', border: 'none', color: '#0c3d6c', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
+                            >
+                              QR Expired — Click to Refresh Timer
+                            </button>
+                          )}
+                        </div>
+                        <div style={{ width: '100%', height: '5px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '6px' }}>
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${Math.max(2, Math.round((qrSecondsLeft / 600) * 100))}%`,
+                              backgroundColor: '#16a34a',
+                              transition: 'width 1s linear'
+                            }}
+                          />
+                        </div>
+                        <div style={{ fontSize: '0.68rem', color: '#64748b', lineHeight: 1.35 }}>
+                          Please don&apos;t refresh the page or hit the back button until the transaction is complete.
+                        </div>
                       </div>
                     </div>
 

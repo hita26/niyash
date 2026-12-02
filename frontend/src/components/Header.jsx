@@ -87,20 +87,10 @@ function Header({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Global Keyboard Shortcut: Ctrl+K or Cmd+K focuses search
-  useEffect(() => {
-    const handleGlobalKbd = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        if (searchTerm && searchTerm.trim().length >= 2) {
-          setIsTypeaheadOpen(true);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleGlobalKbd);
-    return () => window.removeEventListener('keydown', handleGlobalKbd);
-  }, [searchTerm]);
+  // Ctrl+K / Cmd+K is handled globally by CommandPalette (niyansh:open-command-palette)
+  const openCommandPalette = () => {
+    window.dispatchEvent(new CustomEvent('niyansh:open-command-palette'));
+  };
 
   // Debounced Typeahead Autocomplete Search
   useEffect(() => {
@@ -637,6 +627,15 @@ function Header({
                   }}
                   aria-label="Fast search for wholesale medicines"
                 />
+                <button
+                  type="button"
+                  onClick={openCommandPalette}
+                  className="np-header-kbd-trigger"
+                  title="Open Quick Command Menu (Ctrl+K)"
+                  aria-label="Open Quick Command Menu"
+                >
+                  Ctrl+K
+                </button>
                 <button 
                   type="submit" 
                   className="search-button"
@@ -1035,7 +1034,7 @@ function Header({
                 type="text"
                 className="no-uppercase header-search-input"
                 data-no-uppercase="true"
-                placeholder="Search medicines, compositions..."
+                placeholder="Search medicines, compositions... (Ctrl+K)"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 style={{
@@ -1189,7 +1188,7 @@ function Header({
                 type="text"
                 className="no-uppercase header-search-input"
                 data-no-uppercase="true"
-                placeholder="Search medicines, compositions..."
+                placeholder="Search medicines, compositions... (Ctrl+K)"
                 value={searchTerm}
                 onChange={(e) => {
                   setSearchTerm(e.target.value);

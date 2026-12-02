@@ -37,7 +37,9 @@ import {
 } from 'lucide-react';
 import PaymentGatewayModal from '../components/PaymentGatewayModal';
 import SkeletonLoader from '../components/SkeletonLoader';
+import RetailerAnalyticsPanel from '../components/RetailerAnalyticsPanel';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
+import { toast } from 'sonner';
 
 export default function RetailerDashboard({ reorderToCart }) {
   const { t, formatCurrency, formatDate, translateStatus, translatePaymentStatus } = useLanguage();
@@ -81,12 +83,9 @@ export default function RetailerDashboard({ reorderToCart }) {
   const [payAmount, setPayAmount] = useState(0);
   const [payInvoiceNumber, setPayInvoiceNumber] = useState('');
 
-  // Toast / notification
-  const [toastMsg, setToastMsg] = useState('');
-
+  // Toast / notification via Sonner
   const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 4000);
+    toast.success(msg);
   };
 
   const userMobile = user?.phone || user?.mobile || '9974442291';
@@ -355,29 +354,6 @@ export default function RetailerDashboard({ reorderToCart }) {
 
   return (
     <div style={{ backgroundColor: 'var(--bg-main)', minHeight: '90vh', paddingBottom: '90px' }}>
-      
-      {/* Toast Alert */}
-      {toastMsg && (
-        <div style={{
-          position: 'fixed',
-          top: '20px',
-          right: '20px',
-          zIndex: 9999,
-          backgroundColor: '#065f46',
-          color: '#ffffff',
-          padding: '12px 20px',
-          borderRadius: '10px',
-          boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          fontSize: '0.9rem',
-          fontWeight: '600'
-        }}>
-          <CheckCircle2 size={18} />
-          <span>{toastMsg}</span>
-        </div>
-      )}
 
       {/* Chemist Identity Banner - Clean, High-Contrast Modern Enterprise Header */}
       <section className="retailer-hero-banner" style={{ 
@@ -814,6 +790,9 @@ export default function RetailerDashboard({ reorderToCart }) {
           </div>
 
         </div>
+
+        {/* Interactive 6-Month Order & Credit Analytics (Recharts) */}
+        <RetailerAnalyticsPanel orders={orders} ledger={ledger} />
 
         {/* Floating Segmented Pill Tab Switcher */}
         <div

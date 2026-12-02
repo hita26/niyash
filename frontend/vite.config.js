@@ -28,6 +28,8 @@ export default defineConfig({
           'vendor-core': ['react', 'react-dom', 'react-router-dom'],
           'vendor-icons': ['lucide-react'],
           'vendor-xlsx': ['xlsx'],
+          'vendor-ui': ['sonner', 'cmdk'],
+          'vendor-charts': ['recharts'],
         },
       },
     },

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { ThemeProvider } from './context/ThemeContext';
+import { Toaster, toast } from 'sonner';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import Header from './components/Header';
@@ -8,35 +9,45 @@ import Footer from './components/Footer';
 import EnquiryCartModal from './components/EnquiryCartModal';
 import AuthModal from './components/AuthModal';
 import Home from './pages/Home';
-import About from './pages/About';
-import Products from './pages/Products';
-import OurProducts from './pages/OurProducts';
-import ProductDetail from './pages/ProductDetail';
-import Contact from './pages/Contact';
-import Career from './pages/Career';
-import Partner from './pages/Partner';
-import Supplier from './pages/Supplier';
-import Manufacturing from './pages/Manufacturing';
-import NewsFeed from './pages/NewsFeed';
-import QuickOrder from './pages/QuickOrder';
-import OutstandingLedger from './pages/OutstandingLedger';
-import RetailerDashboard from './pages/RetailerDashboard';
-import Cart from './pages/Cart';
-import Checkout from './pages/Checkout';
-import OrderConfirmation from './pages/OrderConfirmation';
-import CompanyDirectory from './pages/CompanyDirectory';
-import CompanyDetail from './pages/CompanyDetail';
-
-// Code-split heavy administrative portal to keep initial public bundles ultra-fast
-const Admin = React.lazy(() => import('./pages/Admin'));
 import ScrollToTop from './components/ScrollToTop';
 import MobileBottomNav from './components/MobileBottomNav';
 import AIAssistant from './components/AIAssistant';
 import FloatingOrderWidget from './components/FloatingOrderWidget';
 import InstallAppBanner from './components/InstallAppBanner';
 import SecurityVerification from './components/SecurityVerification';
-import SecurityCheck from './pages/SecurityCheck';
 import ErrorBoundary from './components/ErrorBoundary';
+import SkeletonLoader from './components/SkeletonLoader';
+import CommandPalette from './components/CommandPalette';
+
+// Route-level code splitting for faster initial mobile/desktop loads
+const About = React.lazy(() => import('./pages/About'));
+const Products = React.lazy(() => import('./pages/Products'));
+const OurProducts = React.lazy(() => import('./pages/OurProducts'));
+const ProductDetail = React.lazy(() => import('./pages/ProductDetail'));
+const Contact = React.lazy(() => import('./pages/Contact'));
+const Career = React.lazy(() => import('./pages/Career'));
+const Partner = React.lazy(() => import('./pages/Partner'));
+const Supplier = React.lazy(() => import('./pages/Supplier'));
+const Manufacturing = React.lazy(() => import('./pages/Manufacturing'));
+const NewsFeed = React.lazy(() => import('./pages/NewsFeed'));
+const QuickOrder = React.lazy(() => import('./pages/QuickOrder'));
+const OutstandingLedger = React.lazy(() => import('./pages/OutstandingLedger'));
+const RetailerDashboard = React.lazy(() => import('./pages/RetailerDashboard'));
+const Cart = React.lazy(() => import('./pages/Cart'));
+const Checkout = React.lazy(() => import('./pages/Checkout'));
+const OrderConfirmation = React.lazy(() => import('./pages/OrderConfirmation'));
+const CompanyDirectory = React.lazy(() => import('./pages/CompanyDirectory'));
+const CompanyDetail = React.lazy(() => import('./pages/CompanyDetail'));
+const SecurityCheck = React.lazy(() => import('./pages/SecurityCheck'));
+const Admin = React.lazy(() => import('./pages/Admin'));
+
+function RoutePageFallback() {
+  return (
+    <div className="np-route-fallback" aria-busy="true" aria-label="Loading page">
+      <SkeletonLoader variant="product-grid" count={4} />
+    </div>
+  );
+}
 
 // Security Auth Guard: blocks unauthenticated access and forces login if user presses Back after logout
 function ProtectedRoute({ children }) {
@@ -59,11 +70,11 @@ function ProtectedRoute({ children }) {
 function AppContent() {
   const [enquiryCart, setEnquiryCart] = useState([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [cartToast, setCartToast] = useState(null);
   const [pendingCartProduct, setPendingCartProduct] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const { isDark } = useTheme();
   
   // Auth state from centralized context
   const { user, token, login, logout, isAuthOpen, openAuth, closeAuth } = useAuth();
@@ -294,10 +305,14 @@ function AppContent() {
   }, []);
 
   const showCartAddedToast = (productName) => {
-    setCartToast({ name: productName, id: Date.now() });
-    setTimeout(() => {
-      setCartToast((prev) => (prev && Date.now() - prev.id >= 2900 ? null : prev));
-    }, 3200);
+    toast.success(`${productName} added to cart`, {
+      description: 'Wholesale enquiry cart updated',
+      action: {
+        label: 'View Cart',
+        onClick: () => setIsCartOpen(true)
+      },
+      duration: 3200
+    });
   };
 
   const syncQuickOrderItem = (productId, nextQty) => {
@@ -464,113 +479,93 @@ function AppContent() {
         />
 
         <main style={{ flex: 1 }}>
-          <Routes>
-            <Route path="/" element={<Home addToCart={addToCart} />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/about-us" element={<About />} />
-            <Route 
-              path="/our-products" 
-              element={
-                <OurProducts 
-                  addToCart={addToCart} 
-                  searchTerm={searchTerm} 
-                  setSearchTerm={setSearchTerm} 
-                />
-              } 
-            />
-            <Route 
-              path="/products" 
-              element={
-                <Products 
-                  addToCart={addToCart} 
-                  searchTerm={searchTerm} 
-                  setSearchTerm={setSearchTerm} 
-                />
-              } 
-            />
-            <Route path="/products/:id" element={<ProductDetail addToCart={addToCart} />} />
-            <Route path="/companies" element={<CompanyDirectory />} />
-            <Route path="/companies/:id" element={<CompanyDetail addToCart={addToCart} />} />
-            <Route path="/manufacturers" element={<Navigate to="/companies" replace />} />
-            <Route path="/brands" element={<Navigate to="/companies" replace />} />
-            <Route path="/news" element={<NewsFeed />} />
-            <Route path="/schemes" element={<NewsFeed />} />
-            <Route path="/dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
-            <Route path="/my-orders" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
-            <Route path="/portal" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
-            <Route path="/retailer-dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
-            <Route path="/quick-order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
-            <Route path="/order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
-            <Route
-              path="/cart"
-              element={
-                <Cart
-                  cartItems={enquiryCart}
-                  updateQuantity={updateQuantity}
-                  removeFromCart={removeFromCart}
-                  clearCart={clearCart}
-                />
-              }
-            />
-            <Route
-              path="/checkout"
-              element={
-                <ProtectedRoute>
-                  <Checkout
+          <Suspense fallback={<RoutePageFallback />}>
+            <Routes>
+              <Route path="/" element={<Home addToCart={addToCart} />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/about-us" element={<About />} />
+              <Route 
+                path="/our-products" 
+                element={
+                  <OurProducts 
+                    addToCart={addToCart} 
+                    searchTerm={searchTerm} 
+                    setSearchTerm={setSearchTerm} 
+                  />
+                } 
+              />
+              <Route 
+                path="/products" 
+                element={
+                  <Products 
+                    addToCart={addToCart} 
+                    searchTerm={searchTerm} 
+                    setSearchTerm={setSearchTerm} 
+                  />
+                } 
+              />
+              <Route path="/products/:id" element={<ProductDetail addToCart={addToCart} />} />
+              <Route path="/companies" element={<CompanyDirectory />} />
+              <Route path="/companies/:id" element={<CompanyDetail addToCart={addToCart} />} />
+              <Route path="/manufacturers" element={<Navigate to="/companies" replace />} />
+              <Route path="/brands" element={<Navigate to="/companies" replace />} />
+              <Route path="/news" element={<NewsFeed />} />
+              <Route path="/schemes" element={<NewsFeed />} />
+              <Route path="/dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+              <Route path="/my-orders" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+              <Route path="/portal" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+              <Route path="/retailer-dashboard" element={<ProtectedRoute><RetailerDashboard reorderToCart={reorderItemsToCart} /></ProtectedRoute>} />
+              <Route path="/quick-order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
+              <Route path="/order" element={<ProtectedRoute><QuickOrder /></ProtectedRoute>} />
+              <Route
+                path="/cart"
+                element={
+                  <Cart
                     cartItems={enquiryCart}
                     updateQuantity={updateQuantity}
                     removeFromCart={removeFromCart}
                     clearCart={clearCart}
                   />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/order-confirmation/:orderNumber"
-              element={
-                <ProtectedRoute>
-                  <OrderConfirmation />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
-            <Route path="/outstanding" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
-            <Route path="/outstanding-ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/career" element={<Career />} />
-            <Route path="/partner" element={<Partner />} />
-            <Route path="/supplier" element={<Supplier />} />
-            <Route path="/manufacturing" element={<Manufacturing />} />
-            <Route path="/services" element={<Navigate to="/manufacturing" replace />} />
-            <Route path="/catalog" element={<Navigate to="/products" replace />} />
-            <Route 
-              path="/admin/*" 
-              element={
-                <React.Suspense fallback={
-                  <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div className="loading-spinner" />
-                  </div>
-                }>
-                  <Admin />
-                </React.Suspense>
-              } 
-            />
-            <Route 
-              path="/admin" 
-              element={
-                <React.Suspense fallback={
-                  <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div className="loading-spinner" />
-                  </div>
-                }>
-                  <Admin />
-                </React.Suspense>
-              } 
-            />
-            <Route path="/security-check" element={<SecurityCheck />} />
-            {/* Catch-all route to safely redirect any undefined route back to Home */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+                }
+              />
+              <Route
+                path="/checkout"
+                element={
+                  <ProtectedRoute>
+                    <Checkout
+                      cartItems={enquiryCart}
+                      updateQuantity={updateQuantity}
+                      removeFromCart={removeFromCart}
+                      clearCart={clearCart}
+                    />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/order-confirmation/:orderNumber"
+                element={
+                  <ProtectedRoute>
+                    <OrderConfirmation />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
+              <Route path="/outstanding" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
+              <Route path="/outstanding-ledger" element={<ProtectedRoute><OutstandingLedger /></ProtectedRoute>} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="/career" element={<Career />} />
+              <Route path="/partner" element={<Partner />} />
+              <Route path="/supplier" element={<Supplier />} />
+              <Route path="/manufacturing" element={<Manufacturing />} />
+              <Route path="/services" element={<Navigate to="/manufacturing" replace />} />
+              <Route path="/catalog" element={<Navigate to="/products" replace />} />
+              <Route path="/admin/*" element={<Admin />} />
+              <Route path="/admin" element={<Admin />} />
+              <Route path="/security-check" element={<SecurityCheck />} />
+              {/* Catch-all route to safely redirect any undefined route back to Home */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </main>
 
         <Footer compact={isB2BPortal} />
@@ -600,60 +595,14 @@ function AppContent() {
           onOpenAuth={openAuth}
         />
 
-        {/* Non-blocking Smart Cart Added Toast */}
-        {cartToast && !isCartOpen && (
-          <div
-            className="smart-cart-toast"
-            style={{
-              position: 'fixed',
-              top: '76px',
-              right: '16px',
-              left: 'auto',
-              maxWidth: 'calc(100vw - 32px)',
-              zIndex: 9992,
-              backgroundColor: '#0c3d6c',
-              color: '#ffffff',
-              borderRadius: '12px',
-              padding: '10px 14px',
-              boxShadow: '0 10px 28px rgba(12, 61, 108, 0.35)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              border: '1px solid rgba(255,255,255,0.18)',
-              animation: 'fadeIn 0.2s ease'
-            }}
-          >
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: '0.72rem', color: '#86efac', fontWeight: '800', textTransform: 'uppercase' }}>
-                ✓ Added to Cart
-              </div>
-              <div style={{ fontSize: '0.84rem', fontWeight: '700', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {cartToast.name}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCartToast(null);
-                setIsCartOpen(true);
-              }}
-              style={{
-                backgroundColor: '#ea580c',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '7px 12px',
-                fontSize: '0.78rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              View Cart ({enquiryCart.reduce((total, item) => total + item.quantity, 0)})
-            </button>
-          </div>
-        )}
+        <Toaster
+          position="top-right"
+          richColors
+          closeButton
+          theme={isDark ? 'dark' : 'light'}
+        />
+
+        <CommandPalette onOpenCart={() => setIsCartOpen(true)} />
 
         <AuthModal 
           isOpen={isAuthOpen}

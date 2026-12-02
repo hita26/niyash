@@ -1,0 +1,228 @@
+/* Standardized Semantic UI Tokens, Command Palette, & Responsive Polish */
+
+:root {
+  --z-header: 1000;
+  --z-floating: 9950;
+  --z-banner: 9960;
+  --z-bottom-nav: 9970;
+  --z-modal: 10050;
+  --z-command: 10080;
+  --z-toast: 10100;
+}
+
+/* Route Code-Splitting Suspense Fallback */
+.np-route-fallback {
+  min-height: 62vh;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Command Palette (cmdk) Overlay & Dialog */
+.np-cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-command);
+  background: rgba(8, 17, 31, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(48px, 10vh, 110px) 16px 24px;
+  animation: fadeIn 0.16s ease;
+}
+
+.np-cmdk-dialog {
+  width: 100%;
+  max-width: 620px;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-dark, #0f172a);
+  border: 1px solid var(--border-light, #e2e8f0);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px -12px rgba(8, 17, 31, 0.35), 0 0 0 1px rgba(12, 61, 108, 0.08);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.np-cmdk-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-light, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+}
+
+.np-cmdk-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dark, #0f172a);
+  font-size: 0.96rem;
+  font-weight: 500;
+  outline: none;
+  padding: 4px 0;
+}
+
+.np-cmdk-input::placeholder {
+  color: var(--text-light, #64748b);
+}
+
+.np-cmdk-list {
+  max-height: min(62vh, 440px);
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.np-cmdk-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--text-light, #64748b);
+}
+
+.np-cmdk-dialog [cmdk-group-heading] {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-light, #64748b);
+  padding: 8px 10px 4px;
+}
+
+.np-cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-dark, #0f172a);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.np-cmdk-item[data-selected="true"],
+.np-cmdk-item:hover {
+  background: rgba(var(--primary-blue-rgb, 12, 61, 108), 0.1);
+  color: var(--primary-blue, #0c3d6c);
+}
+
+[data-theme="dark"] .np-cmdk-item[data-selected="true"],
+[data-theme="dark"] .np-cmdk-item:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.np-cmdk-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.np-cmdk-item-meta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-light, #64748b);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.np-cmdk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-light, #e2e8f0);
+  background: var(--bg-surface-alt, #f1f5f9);
+  font-size: 0.72rem;
+  color: var(--text-light, #64748b);
+}
+
+.np-cmdk-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-medium, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-medium, #334155);
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.np-header-kbd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 7px;
+  margin-right: 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border-medium, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-light, #64748b);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.np-header-kbd-trigger:hover {
+  border-color: var(--primary-blue, #0c3d6c);
+  color: var(--primary-blue, #0c3d6c);
+}
+
+@media (max-width: 900px) {
+  .np-header-kbd-trigger {
+    display: none;
+  }
+}
+
+/* Retailer Analytics Recharts Grid */
+.np-analytics-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 900px) {
+  .np-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.np-analytics-card {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-light, #e2e8f0);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.04);
+}
+
+/* Mobile Floating Clutter Prevention */
+@media (max-width: 768px) {
+  .floating-b2b-widget {
+    left: 14px !important;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  body.standalone-pwa .floating-b2b-widget {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}

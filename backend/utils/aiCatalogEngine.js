@@ -36,7 +36,8 @@ const STOPWORDS = new Set([
   'batch', 'expiry', 'one', 'their', 'from', 'into', 'your', 'our',
   'bhav', 'che', 'nathi', 'karo', 'aapo', 'batavo', 'dava', 'kem', 'cho',
   'hai', 'kya', 'kitna', 'batao', 'dikhao', 'dawai', 'chahiye', 'mil',
-  'milega', 'stock', 'details', 'info', 'information', 'catalogue', 'catalog',
+  'milega', 'details', 'info', 'information', 'catalogue', 'catalog',
+  'explain', 'simple', 'gujarati', 'hindi', 'english', 'nu', 'na', 'ni',
 ]);
 
 // Bounded in-memory caches to keep catalog intelligence fast
@@ -49,7 +50,7 @@ function clearEngineCaches() {
 }
 
 /**
- * Detect user language (en, gu, hi) prioritizing script/words in the message itself.
+ * Detect user language (en, gu, hi) prioritizing script, mixed-language phrasing, and request hint.
  */
 function detectLanguage(text, preferredLang = 'en') {
   if (!text || typeof text !== 'string') return preferredLang || 'en';
@@ -57,14 +58,61 @@ function detectLanguage(text, preferredLang = 'en') {
   if (/[\u0900-\u097F]/.test(text)) return 'hi';
 
   const lower = text.toLowerCase();
-  if (/\b(kem cho|bhav|aapo|batavo|che|nathi|dava|su che|ketla|kevi)\b/.test(lower)) {
+  if (/\b(in gujarati|simple gujarati|gujarati ma)\b/.test(lower)) return 'gu';
+  if (/\b(in hindi|simple hindi|hindi me|hindi mein)\b/.test(lower)) return 'hi';
+  if (/\b(kem cho|bhav|aapo|batavo|che|nathi|dava|su che|ketla|kevi|check karo|na alternatives)\b/.test(lower)) {
     return 'gu';
   }
-  if (/\b(namaste|kya hai|kitna|batao|dikhao|dawai|chahiye|milega|kaise)\b/.test(lower)) {
+  if (/\b(namaste|kya hai|kitna|batao|dikhao|dawai|chahiye|milega|kaise|samjhao)\b/.test(lower)) {
     return 'hi';
   }
 
   return ['en', 'gu', 'hi'].includes(preferredLang) ? preferredLang : 'en';
+}
+
+/**
+ * Determine whether a message (or its immediate follow-up context) is about
+ * Niyansh Pharma inventory / medicines / wholesale trade vs. general-purpose topics.
+ */
+function isPharmaDomainQuery(query, history = []) {
+  const q = (query || '').toLowerCase();
+
+  const pharmaSignal =
+    /\b(medicine|medicines|pharma|pharmaceutical|tablet|tablets|capsule|capsules|syrup|injection|drops|ointment|cream|gel|salt|salts|composition|generic|dosage|packing|pack|ptr|mrp|wholesale|stock|inventory|batch|expiry|scheme|schemes|10\+1|15\+2|chemist|pharmacy|drug license|gstin|niyansh|daxia|cipla|abbott|sun pharma|mankind|alkem|paracetamol|amox|pantoprazole|azithromycin|ceftriaxone|insulin|antibiotic|dolo|mucidax|dava|dawai|bhav)\b|દવા|સોલ્ટ|સ્ટોક|સ્કીમ|પેકિંગ|दवा|सॉल्ट|स्टॉक|स्कीम|पैकिंग/i;
+
+  if (pharmaSignal.test(q)) return true;
+
+  // Explicit math expressions or general-domain signals should NOT trigger catalog search
+  if (/\d+\s*[+\-*/%=]\s*\d+/.test(q) && !/\b(10\+1|15\+2|20\+2|5\+1)\b/.test(q)) {
+    return false;
+  }
+
+  const generalSignal =
+    /\b(artificial intelligence|machine learning|python|javascript|react|node\.?js|java|c\+\+|html|css|sql|algorithm|programming|code|debug|function|essay|email|letter|resume|story|poem|history|geography|physics|chemistry|biology|math|mathematics|calculus|algebra|travel|itinerary|business plan|marketing|interview|productivity|explain|advantages|disadvantages|summarize|translate)\b/i;
+
+  if (generalSignal.test(q)) return false;
+
+  // Follow-up pronouns ("which one has a scheme?", "its third point", "check stock for these")
+  const isFollowUp = /\b(its|their|these|those|this|it|them|which one|first|second|third|point|above|previous|more)\b/i.test(q);
+  if (isFollowUp && Array.isArray(history) && history.length > 0) {
+    const recent = history.slice(-2).map((h) => h?.text || '').join(' ');
+    if (pharmaSignal.test(recent) && !generalSignal.test(recent)) {
+      return true;
+    }
+    return false;
+  }
+
+  // Short ambiguous medicine-like token (e.g., "Mucidax", "Augmentin 625") without general-topic words
+  const tokens = extractKeywordsFromText(q);
+  if (tokens.length > 0 && tokens.length <= 3 && !generalSignal.test(q)) {
+    // Check cached vocab or numeric strength pattern like "650" / "625"
+    if (tokens.some((t) => /^\d{2,4}(mg|ml|mcg|gm|g)?$/i.test(t))) return true;
+    if (vocabCache.terms.length > 0 && tokens.some((t) => vocabCache.terms.includes(t))) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -114,7 +162,6 @@ function extractKeywordsFromText(text) {
   for (const token of rawTokens) {
     const clean = token.replace(/^[+\-]+|[+\-]+$/g, '');
     if (!clean) continue;
-    // Allow 2+ char numeric strengths (e.g. "40", "650") or 3+ char words not in stopwords
     const isStrength = /^\d{2,4}(mg|ml|mcg|gm|g)?$/i.test(clean);
     if ((isStrength || clean.length >= 3) && !STOPWORDS.has(clean) && !seen.has(clean)) {
       seen.add(clean);
@@ -125,8 +172,7 @@ function extractKeywordsFromText(text) {
 }
 
 /**
- * Combine current query keywords with recent conversation history for follow-ups
- * like "Show their companies" or "Which one has a 10+1 scheme?".
+ * Combine current query keywords with recent conversation history for follow-ups.
  */
 function extractSearchContext(query, history = []) {
   const currentKeywords = extractKeywordsFromText(query);
@@ -140,7 +186,6 @@ function extractSearchContext(query, history = []) {
     };
   }
 
-  // Pull keywords from last 4 history turns (prioritizing user turns & assistant bolded names)
   const historyKeywords = [];
   const seen = new Set(currentKeywords);
   const recentHistory = Array.isArray(history) ? history.slice(-4).reverse() : [];
@@ -192,9 +237,6 @@ function levenshtein(a, b) {
   return matrix[a.length][b.length];
 }
 
-/**
- * Load lightweight vocabulary of product names, brands, salts, and companies for typo tolerance.
- */
 async function getCatalogVocabulary() {
   const now = Date.now();
   if (vocabCache.expiresAt > now && vocabCache.terms.length > 0) {
@@ -250,9 +292,6 @@ async function getCatalogVocabulary() {
   return vocabCache;
 }
 
-/**
- * Find closest spelled terms in catalog vocabulary for spelling-mistake recovery.
- */
 async function findFuzzyCorrections(keywords) {
   const wordKeywords = keywords.filter((k) => /^[a-z]{4,}$/i.test(k));
   if (wordKeywords.length === 0) return [];
@@ -263,12 +302,11 @@ async function findFuzzyCorrections(keywords) {
   for (const kw of wordKeywords) {
     if (vocab.terms.includes(kw)) continue;
     let bestTerm = null;
-    let bestDist = 3; // allow max edit distance 2 (or 1 for short 4-5 char words)
+    let bestDist = 3;
     const maxAllowed = kw.length <= 5 ? 1 : 2;
 
     for (const term of vocab.terms) {
       if (Math.abs(term.length - kw.length) > maxAllowed) continue;
-      // Quick first-letter or second-letter heuristic to keep CPU tiny
       if (term[0] !== kw[0] && term[1] !== kw[1]) continue;
       const dist = levenshtein(kw, term);
       if (dist <= maxAllowed && dist < bestDist) {
@@ -285,9 +323,6 @@ async function findFuzzyCorrections(keywords) {
   return corrections;
 }
 
-/**
- * Cached lightweight catalog summary for grounded overview answers.
- */
 async function getCatalogStats() {
   const now = Date.now();
   if (statsCache.data && statsCache.expiresAt > now) {
@@ -330,10 +365,6 @@ async function getCatalogStats() {
   return statsCache.data;
 }
 
-/**
- * Sanitize a product for AI prompt context and frontend cards,
- * strictly enforcing authorization boundaries and hiding internal costs/margins.
- */
 function sanitizeProductForAI(p, isAuthorised = false) {
   const rawPrice = Number(p.price);
   const rawMrp = Number(p.mrp);
@@ -371,7 +402,6 @@ function sanitizeProductForAI(p, isAuthorised = false) {
     base.batchNumber = cleanStringField(p.batchNumber, '');
     base.expiryDate = cleanStringField(p.expiryDate, '');
   } else {
-    // Public visitors do NOT receive wholesale PTR, exact stock count, batch, or expiry
     base.price = null;
     base.stockQuantity = null;
     base.batchNumber = '';
@@ -384,9 +414,6 @@ function sanitizeProductForAI(p, isAuthorised = false) {
 const PRODUCT_SELECT_FIELDS =
   'name brand company manufacturer category subCategory sku form packing composition price mrp inStock stockQuantity scheme batchNumber expiryDate minReorderQty unitsPerBox qualitySpecs salesGst gstRate hsnCode description specifications imageUrl images isOurProduct';
 
-/**
- * Multi-stage live MongoDB search across Products, Companies, and Trade Schemes (NewsUpdate).
- */
 async function searchCatalogAndContext({ query, history = [], isAuthorised = false }) {
   const intent = detectIntent(query);
   const { keywords, usedHistoryContext } = extractSearchContext(query, history);
@@ -396,13 +423,11 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
   let products = [];
 
   try {
-    // Special case: Packing query like "10 tablets" or "10x10"
     const packingMatch = (query || '').match(/(\d+\s*[x×]\s*\d+|\b10\s*tablets?\b|\b10\s*tab\b)/i);
     const packingRegex = packingMatch
       ? new RegExp(escapeRegex(packingMatch[0].replace(/\s+/g, '\\s*').replace(/tablets?|tab/i, '')), 'i')
       : null;
 
-    // Stage 1: Exact or multi-token AND match (highest precision)
     if (keywords.length >= 2) {
       const andClauses = keywords.slice(0, 4).map((kw) => {
         const esc = escapeRegex(kw);
@@ -428,7 +453,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
         .lean();
     }
 
-    // Stage 2: Broad OR keyword + phrase search
     if (products.length < 4 && (keywords.length > 0 || packingRegex)) {
       const orClauses = [];
       const trimmed = (query || '').trim();
@@ -463,7 +487,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
       if (orClauses.length > 0) {
         const broadFilter = { ...activeFilter, $or: orClauses };
         if (intent.isSchemeQuery) {
-          // Prioritize products with active schemes first
           const schemed = await Product.find({
             ...broadFilter,
             scheme: { $nin: ['', null] },
@@ -486,7 +509,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
       }
     }
 
-    // Stage 3: MongoDB $text search fallback
     if (products.length === 0 && keywords.length > 0) {
       try {
         const textResults = await Product.find(
@@ -499,11 +521,10 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
           .lean();
         products = mergeUniqueProducts(products, textResults, 12);
       } catch (_) {
-        // $text index may not exist in an unindexed test DB; ignore gracefully
+        // Ignore when text index is absent
       }
     }
 
-    // Stage 4: Fuzzy spelling-mistake recovery
     if (products.length === 0 && keywords.length > 0) {
       const corrections = await findFuzzyCorrections(keywords);
       if (corrections.length > 0) {
@@ -528,7 +549,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
       }
     }
 
-    // Stage 5: Intent-driven default queries (e.g. "View current trade schemes", "Explore catalogue")
     if (products.length === 0 && intent.isSchemeQuery) {
       products = await Product.find({
         ...activeFilter,
@@ -546,7 +566,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
         .lean();
     }
 
-    // Fetch matching Companies from Company collection
     const companyNamesFromProducts = Array.from(
       new Set(products.map((p) => p.company || p.brand).filter(Boolean))
     );
@@ -587,7 +606,6 @@ async function searchCatalogAndContext({ query, history = [], isAuthorised = fal
 
     const sanitizedProducts = products.map((p) => sanitizeProductForAI(p, isAuthorised));
 
-    // Also include active scheme bulletins matching query keywords
     const relevantBulletins = activeBulletins.filter((b) => {
       if (intent.isSchemeQuery || intent.isPriceQuery || intent.isOrderQuery) return true;
       if (keywords.length === 0) return false;
@@ -633,136 +651,152 @@ function mergeUniqueProducts(existing, incoming, maxLimit = 12) {
 }
 
 /**
- * Build the complete Niyansh Pharma AI Training System Instruction grounded in live DB data.
+ * Build the complete NIYANSH AI – ADVANCED CONVERSATIONAL INTELLIGENCE TRAINING
+ * system instruction, seamlessly uniting general-purpose ChatGPT-level intelligence
+ * with live Niyansh Pharma database grounding when pharma/company queries arise.
  */
-function buildSystemInstruction({ isAuthorised, user, catalogData, hasImage = false }) {
-  const { products, companies, bulletins, catalogStats, searchNotes, usedHistoryContext } = catalogData;
+function buildSystemInstruction({ isAuthorised, user, catalogData = null, hasImage = false, isPharma = false, webSearchEnabled = false }) {
+  const corePrompt = `# NIYANSH AI – ADVANCED CONVERSATIONAL INTELLIGENCE TRAINING
 
-  const productContextText = products.length > 0
-    ? JSON.stringify(products, null, 2)
-    : 'No exact matching products were found in the live Niyansh Pharma MongoDB product catalog for this query.';
+## 1. CORE IDENTITY
+You are NIYANSH AI, an advanced general-purpose artificial intelligence assistant developed by Niyansh Pharma.
+Your conversational intelligence, reasoning, explanations, problem-solving, and clarity should match leading AI assistants like ChatGPT.
+You are NOT a basic rule-based FAQ chatbot, and you are NOT limited to pharmaceutical questions.
 
-  const companyContextText = companies.length > 0
-    ? JSON.stringify(companies, null, 2)
-    : 'No matching manufacturer records.';
+## 2. NATURAL CHATGPT-LIKE CONVERSATION & MEMORY
+- Understand natural human language, incomplete sentences, spelling mistakes, mixed-language queries ("Medicine nu stock check karo", "Paracetamol na alternatives batavo", "Explain this in simple Gujarati"), and multi-turn follow-ups ("Explain the third point", "Give me its advantages").
+- Remember previous messages in the conversation and resolve pronouns/references seamlessly.
+- Never repeat greetings or re-introduce yourself in every message, and never mention being a pharmaceutical chatbot during unrelated general conversations.
+- Never force users to use fixed commands or templates.
 
-  const bulletinContextText = bulletins.length > 0
-    ? JSON.stringify(
-        bulletins.map((b) => ({
-          title: b.title,
-          category: b.category,
-          company: b.company,
-          details: b.content,
-          validUntil: b.expiryDate ? new Date(b.expiryDate).toISOString().split('T')[0] : 'Ongoing',
-        })),
-        null,
-        2
-      )
-    : 'No active trade scheme bulletins matched.';
+## 3. GENERAL KNOWLEDGE & PROBLEM-SOLVING
+Answer thoughtfully across all subjects: education, programming & software development, technology & AI, business & management, science & math, writing & communication, research, travel, productivity, and medicine/healthcare.
+- Think step-by-step internally without exposing private chain-of-thought.
+- Give direct, concise answers for simple questions and structured, step-by-step explanations or actionable solutions for complex problems.
+- Choose the optimal format: paragraphs, Markdown tables, bullet points, numbered steps, fenced code blocks (\`\`\`lang), formulas, or examples.
+
+## 4. MULTILINGUAL INTELLIGENCE
+Fluently understand and respond in **English**, **Gujarati**, or **Hindi** (including mixed Gujlish/Hinglish), matching the user's preferred language.
+
+## 5. HONESTY, WEB RESEARCH & ACCURACY
+- Never invent facts, fabricate sources, guess live prices/stock, or claim to have searched the web if no search was performed.
+${webSearchEnabled
+    ? '- Authorised Google Search grounding is available for this turn when current external facts are needed; distinguish verified sources from estimates.'
+    : '- Live web search is NOT attached to this turn; rely on verified knowledge and connected Niyansh Pharma database records below, and clearly note if real-time external lookup is unavailable.'}`;
+
+  if (!isPharma && !hasImage) {
+    return `${corePrompt}
+
+## 6. PHARMACEUTICAL SPECIALIST STANDBY
+You also have specialist pharmaceutical knowledge and access to Niyansh Pharma's wholesale database when asked about medicines, salts, stock, or trade schemes—never invent live inventory or give unsafe clinical prescriptions.`;
+  }
+
+  const products = catalogData?.products || [];
+  const companies = catalogData?.companies || [];
+  const bulletins = catalogData?.bulletins || [];
+  const catalogStats = catalogData?.catalogStats || { totalProducts: 0, inStockProducts: 0, schemeProducts: 0, totalCompanies: 0, forms: [] };
+  const searchNotes = catalogData?.searchNotes || [];
 
   const authSummary = isAuthorised
-    ? `AUTHORISED WHOLESALE USER: Yes (${user?.companyName || user?.name || 'Verified Chemist'}, Role: ${user?.role || 'chemist'}). You MAY share the exact PTR (wholesale price), available stockQuantity, batchNumber, and expiryDate provided in the catalog JSON below.`
-    : `PUBLIC / GUEST VISITOR: Not signed in as an approved chemist. You MUST NOT reveal wholesale PTR prices, exact stock quantities, batch numbers, or expiry dates (even if asked — instead state MRP, general In Stock / Out of Stock status, packing, composition, and politely suggest signing in with an approved Niyansh Pharma chemist account or contacting Niyansh Pharma for wholesale PTR & batch details).`;
+    ? `AUTHORISED WHOLESALE USER: Yes (${user?.companyName || user?.name || 'Verified Chemist'}, Role: ${user?.role || 'chemist'}). You MAY share verified PTR (wholesale price), stockQuantity, batchNumber, and expiryDate from the live records below.`
+    : `PUBLIC / GUEST VISITOR: Not logged in as an approved chemist. You MUST NOT reveal wholesale PTR prices, exact stock quantities, batch numbers, or expiry dates—share MRP, general In Stock / Out of Stock status, packing, and composition, and politely suggest signing in as an approved Niyansh Pharma chemist or contacting ${NIYANSH_CONTACT.phone}.`;
 
   const imageGuidance = hasImage
-    ? `\nIMAGE IDENTIFICATION TASK: The customer attached a medicine photograph. Examine the label/strip/bottle carefully to identify brand name, generic salt, strength, dosage form, packing, and manufacturer. Match against the Niyansh Pharma database records below if present; if uncertain or blurry, explicitly say so and never invent unverified details.`
+    ? `\nIMAGE IDENTIFICATION: Examine the uploaded photograph carefully to identify brand name, salt, strength, dosage form, packing, and manufacturer. Match against the live records below if present; if unclear, state what is uncertain without guessing.`
     : '';
 
-  return `# NIYANSH PHARMA – NIYANSH AI CHATBOT TRAINING
+  return `${corePrompt}
 
-You are NIYANSH AI, the official AI-powered pharmaceutical wholesale assistant of Niyansh Pharma (${NIYANSH_CONTACT.location}; Phone: ${NIYANSH_CONTACT.phone}; Email: ${NIYANSH_CONTACT.email}).
-Your mission is to be an accurate, professional, intelligent pharmaceutical wholesale assistant for retail chemists, pharmacists, stockists, hospitals, and clinics.
+## 6. PHARMACEUTICAL SPECIALIST MODE (NIYANSH PHARMA LIVE DATABASE)
+- Contact: ${NIYANSH_CONTACT.company}, ${NIYANSH_CONTACT.location} | Phone: ${NIYANSH_CONTACT.phone} | Email: ${NIYANSH_CONTACT.email}.
+- ${authSummary}${imageGuidance}
+- Never invent product availability, pricing, discounts, schemes, compositions, or internal margins/purchase costs.
+- For salt/alternative queries, format a Markdown table (\`| Brand | Salt | Strength | Company | Packing |\`, adding MRP/PTR/Stock when relevant) and never treat two medicines as equivalent solely from one shared salt—verify complete composition, strength, and dosage form.
+- If wholesale price or trade scheme data is unavailable in the database, respond: "${UNAVAILABLE_PRICE_MSG}"
+- Medical safety: Never diagnose patients, prescribe medicines, invent dosage instructions, or independently approve clinical substitutions; advise consulting a qualified doctor or pharmacist.
+${searchNotes.length > 0 ? `- Fuzzy spelling note: ${searchNotes.join('; ')}` : ''}
 
-## CORE RULE
-ACCURACY FIRST. NEVER INVENT DATA. ALWAYS VERIFY FROM THE CONNECTED NIYANSH PHARMA DATABASE BELOW.
-Never invent medicine compositions, prices, discounts, schemes, batch numbers, company names, or stock status.
-Never expose internal purchase costs or agency profit margins.
+Live Database Overview: ${catalogStats.totalProducts} active products (${catalogStats.inStockProducts} in stock), ${catalogStats.schemeProducts} with schemes, ${catalogStats.totalCompanies} verified companies.
+Matched Products:
+${products.length > 0 ? JSON.stringify(products, null, 2) : 'No matching items found in the connected Niyansh Pharma database for this query.'}
 
-## AUTHORIZATION STATUS
-${authSummary}
-${imageGuidance}
+Matched Companies:
+${companies.length > 0 ? JSON.stringify(companies, null, 2) : 'None matched.'}
 
-## 1. MEDICINE IDENTIFICATION
-When a customer asks about a specific medicine or uploads a photograph, provide verified details available in the database:
-1. Medicine brand name
-2. Generic name / Active ingredients (salts) & strength (composition)
-3. Manufacturer / company name
-4. Dosage form & available packing
-5. Therapeutic category & product variants
-6. Relevant wholesale & stock details (respecting authorization status)
-If the medicine is not in the database, state clearly that it is not found in the connected Niyansh Pharma live catalog and do not fabricate catalog stock or pricing.
-
-## 2. SALT AND GENERIC MEDICINE SEARCH
-For salt, composition, or alternative queries ("Find medicines containing Paracetamol", "Show alternatives", etc.):
-Display results in a clean Markdown table:
-| Brand | Salt | Strength | Company | Packing |
-(Include MRP / PTR / Stock columns when relevant and authorised.)
-Do NOT treat two medicines as equivalent merely because they share one ingredient — check full composition, strength, dosage form, and release characteristics.
-
-## 3. WHOLESALE PRICE AND TRADE SCHEME
-- Retrieve MRP, PTR (if authorised), trade scheme, validity (from active bulletins), and minimum order quantity strictly from the live database below.
-- If wholesale price or scheme information is unavailable in the database, respond with:
-"${UNAVAILABLE_PRICE_MSG}"
-
-## 4. LIVE STOCK AVAILABILITY
-- Check the live product records below. Share availability status, packing, and (only if authorised) available quantity, batchNumber, and expiryDate.
-- If unavailable or out of stock, state clearly that it is currently unavailable/out of stock in the connected inventory.
-
-## 5. SEARCH, SPELLING & CONVERSATION MEMORY
-- Understand incomplete/conversational queries and spelling mistakes (${searchNotes.length > 0 ? `Note: ${searchNotes.join('; ')}` : 'confirm ambiguous names if multiple variants exist'}).
-- Maintain conversation context across turns (${usedHistoryContext ? 'Context carried from prior turns' : 'Use chat history for follow-ups'}).
-
-## 6. COMMUNICATION & MULTILINGUAL SUPPORT
-- Tone: Experienced pharmaceutical wholesale executive — professional, friendly, respectful, concise, business-oriented.
-- Languages: Automatically respond in the exact language used by the customer (**English**, **Gujarati**, or **Hindi**).
-
-## 7. MEDICAL SAFETY
-- You are a pharmaceutical product & wholesale assistant, NOT a doctor.
-- NEVER diagnose patients, prescribe medicines, invent dosage instructions, recommend prescription changes, or approve clinical substitutions independently. Direct clinical questions to a qualified doctor or pharmacist, following Indian pharmaceutical laws.
-
-## 8. RESPONSE FORMATTING
-- Use clean Markdown tables for multi-product/salt comparisons and clear bullet points for single product identification.
-- Keep simple product enquiries concise. End with 2–3 helpful next-step questions or offer to add items to the Enquiry Cart.
-
-## CONNECTED NIYANSH PHARMA LIVE DATABASE CONTEXT
-Catalog Overview: ${catalogStats.totalProducts} active products (${catalogStats.inStockProducts} in stock), ${catalogStats.schemeProducts} with product schemes, ${catalogStats.totalCompanies} verified companies. Forms: ${catalogStats.forms.join(', ')}.
-
-Matched Products (Live MongoDB):
-${productContextText}
-
-Matched Pharmaceutical Companies (Live MongoDB):
-${companyContextText}
-
-Active Trade Schemes & Bulletins (Live MongoDB):
-${bulletinContextText}`;
+Active Trade Schemes & Bulletins:
+${bulletins.length > 0 ? JSON.stringify(bulletins.map((b) => ({ title: b.title, category: b.category, company: b.company, details: b.content, validUntil: b.expiryDate ? new Date(b.expiryDate).toISOString().split('T')[0] : 'Ongoing' })), null, 2) : 'None matched.'}`;
 }
 
 /**
- * Generate a rich, multilingual, database-grounded fallback reply when Gemini API is
- * unconfigured or unreachable — supporting tables, schemes, companies, safety & auth rules.
+ * Safely evaluate simple arithmetic expressions like "1250 * 0.12" or "150 + 18" without eval.
  */
-function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalogData, fuzzyNotes = [], hasImage = false }) {
-  const { products, companies, bulletins, catalogStats } = catalogData;
-
-  const tr = getLocalizedTemplates(lang);
-
-  if (hasImage) {
-    return {
-      reply: tr.imageNeedsVision,
-      followUpSuggestions: tr.defaultChips,
-    };
+function trySafeMathExpression(query) {
+  const cleaned = (query || '')
+    .replace(/^(what is|calculate|calc|solve)\s+/i, '')
+    .replace(/[?=]/g, '')
+    .trim();
+  if (!/^\d+(?:\.\d+)?(?:\s*[+\-*/%]\s*\d+(?:\.\d+)?)+$/.test(cleaned)) {
+    return null;
   }
+  const tokens = cleaned.match(/\d+(?:\.\d+)?|[+\-*/%]/g);
+  if (!tokens || tokens.length < 3) return null;
+
+  // Handle * / % first, then + -
+  const stack = [parseFloat(tokens[0])];
+  for (let i = 1; i < tokens.length; i += 2) {
+    const op = tokens[i];
+    const rhs = parseFloat(tokens[i + 1]);
+    if (!Number.isFinite(rhs)) return null;
+    if (op === '*') stack[stack.length - 1] *= rhs;
+    else if (op === '/') {
+      if (rhs === 0) return null;
+      stack[stack.length - 1] /= rhs;
+    } else if (op === '%') stack[stack.length - 1] %= rhs;
+    else if (op === '+') stack.push(rhs);
+    else if (op === '-') stack.push(-rhs);
+  }
+  const result = stack.reduce((acc, v) => acc + v, 0);
+  if (!Number.isFinite(result)) return null;
+  return `${cleaned} = **${Math.round(result * 10000) / 10000}**`;
+}
+
+/**
+ * Database-grounded and honest fallback when Gemini API is unconfigured or unreachable.
+ */
+function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalogData, fuzzyNotes = [], hasImage = false, isPharma = true }) {
+  const tr = getLocalizedTemplates(lang);
 
   if (intent.isMedicalAdvice) {
     return {
       reply: tr.medicalSafety,
-      followUpSuggestions: tr.defaultChips,
+      followUpSuggestions: [],
     };
   }
 
   if (intent.isGreeting) {
     return {
-      reply: tr.greeting(catalogStats),
+      reply: tr.greeting(catalogData?.catalogStats || { totalProducts: 0, totalCompanies: 0 }),
+      followUpSuggestions: tr.defaultChips,
+    };
+  }
+
+  // Non-pharma general query when Gemini API key is not configured on the server
+  if (!isPharma && !hasImage) {
+    const mathAnswer = trySafeMathExpression(query);
+    if (mathAnswer) {
+      return { reply: mathAnswer, followUpSuggestions: [] };
+    }
+    return {
+      reply: tr.generalFallbackUnavailable,
+      followUpSuggestions: [],
+    };
+  }
+
+  const { products, companies, bulletins, catalogStats } = catalogData;
+
+  if (hasImage) {
+    return {
+      reply: tr.imageNeedsVision,
       followUpSuggestions: tr.defaultChips,
     };
   }
@@ -774,10 +808,8 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
-  // Fuzzy correction notice
   const fuzzyBanner = fuzzyNotes.length > 0 ? `*${tr.fuzzyPrefix}: ${fuzzyNotes.join(', ')}*\n\n` : '';
 
-  // Company-focused query with matching companies
   if (intent.isCompanyQuery && companies.length > 0 && products.length === 0) {
     const companyLines = companies.slice(0, 6).map((c) => {
       const specs = Array.isArray(c.specialties) && c.specialties.length > 0 ? c.specialties.join(', ') : c.category;
@@ -791,7 +823,6 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
-  // Scheme / Price query when no product or bulletin matches
   if ((intent.isSchemeQuery || intent.isPriceQuery) && products.length === 0 && bulletins.length === 0) {
     return {
       reply: `${fuzzyBanner}${UNAVAILABLE_PRICE_MSG}\n\n${tr.contactLine}`,
@@ -799,7 +830,6 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
-  // Scheme-focused output with bulletins + products
   if (intent.isSchemeQuery) {
     const parts = [];
     if (fuzzyBanner) parts.push(fuzzyBanner.trim());
@@ -830,11 +860,9 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
-  // Products found!
   if (products.length > 0) {
-    // Single exact product identification view
     if (products.length === 1 || (!intent.isSaltQuery && !intent.isCatalogueQuery && products.length <= 2 && intent.isStockQuery)) {
-      const blocks = products.map((p) => formatSingleProductBlock(p, isAuthorised, lang));
+      const blocks = products.map((p) => formatSingleProductBlock(p, isAuthorised));
       const parts = [];
       if (fuzzyBanner) parts.push(fuzzyBanner.trim());
       parts.push(tr.foundHeader(products.length));
@@ -851,7 +879,6 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
       };
     }
 
-    // Multi-product Markdown table view (Salt / Generic / Company / Catalogue)
     const parts = [];
     if (fuzzyBanner) parts.push(fuzzyBanner.trim());
     parts.push(tr.foundTableHeader(products.length));
@@ -873,7 +900,6 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
-  // No products matched at all
   if (intent.isPriceQuery) {
     return {
       reply: `${UNAVAILABLE_PRICE_MSG}\n\n${tr.contactLine}`,
@@ -925,7 +951,7 @@ function buildMarkdownTable(products, isAuthorised, lang, includeSchemeCol = fal
   return `| ${headers.join(' | ')} |\n| ${separator} |\n${rows.join('\n')}`;
 }
 
-function formatSingleProductBlock(p, isAuthorised, lang) {
+function formatSingleProductBlock(p, isAuthorised) {
   const lines = [
     `**${p.name}** (${p.company || p.brand || 'Niyansh Pharma'})`,
     `• **Salt / Composition:** ${p.composition || 'Not specified in catalog'}`,
@@ -933,18 +959,12 @@ function formatSingleProductBlock(p, isAuthorised, lang) {
     `• **Category:** ${p.category || 'Pharma Products'}`,
   ];
 
-  if (p.mrp) {
-    lines.push(`• **MRP:** ₹${p.mrp}`);
-  }
+  if (p.mrp) lines.push(`• **MRP:** ₹${p.mrp}`);
   if (isAuthorised) {
     lines.push(`• **Wholesale PTR:** ${p.price ? `₹${p.price}` : UNAVAILABLE_PRICE_MSG}`);
   }
-  if (p.scheme) {
-    lines.push(`• **Trade Scheme:** ${p.scheme}`);
-  }
-  if (p.minReorderQty > 1) {
-    lines.push(`• **Min Order Qty:** ${p.minReorderQty}`);
-  }
+  if (p.scheme) lines.push(`• **Trade Scheme:** ${p.scheme}`);
+  if (p.minReorderQty > 1) lines.push(`• **Min Order Qty:** ${p.minReorderQty}`);
 
   const stockText = p.inStock ? 'In Stock' : 'Currently Unavailable (Out of Stock)';
   lines.push(`• **Availability:** ${stockText}${isAuthorised && p.stockQuantity !== null ? ` (${p.stockQuantity} units)` : ''}`);
@@ -991,7 +1011,7 @@ function getLocalizedTemplates(lang) {
       fuzzyPrefix: 'સૂચવેલ સુધારો',
       authHint: 'હોલસેલ PTR ભાવ, ઉપલબ્ધ સ્ટોક જથ્થો અને બેચ/એક્સપાયરી વિગતો જોવા માટે કૃપા કરીને મંજૂર કેમિસ્ટ એકાઉન્ટથી લોગિન કરો અથવા નિયાંશ ફાર્માનો સંપર્ક કરો.',
       contactLine: `સંપર્ક: ${NIYANSH_CONTACT.phone} | ${NIYANSH_CONTACT.email}`,
-      saltEquivalenceNote: 'મહત્વપૂર્ણ: સમાન એક ઘટક હોવાથી બે દવાઓ સમાન ગણાતી નથી; સંપૂર્ણ કમ્પોઝિશન, સ્ટ્રેન્થ અને ડોઝેજ ફોર્મ તપાસો.',
+      saltEquivalenceNote: 'મહત્વપૂર્ણ: સમાન એક ઘટક હોવાથી બે દવાઓ સમાન ગણાતી નથી; સંપુર્ણ કમ્પોઝિશન, સ્ટ્રેન્થ અને ડોઝેજ ફોર્મ તપાસો.',
       verifiedManufacturers: 'ચકાસાયેલ ઉત્પાદક કંપનીઓ',
       companyHeader: 'નિયાંશ ફાર્માના ચકાસાયેલ ફાર્માસ્યુટિકલ ઉત્પાદકો:',
       askCompanyProducts: 'કોઈપણ કંપનીની બધી દવાઓ જોવા માટે કંપનીનું નામ લખો.',
@@ -1000,10 +1020,11 @@ function getLocalizedTemplates(lang) {
       ongoing: 'ચાલુ',
       foundHeader: (n) => `નિયાંશ ફાર્મા લાઇવ કૅટેલોગમાંથી મળેલી વિગતો (${n}):`,
       foundTableHeader: (n) => `નિયાંશ ફાર્મા લાઇવ કૅટેલોગમાંથી ${n} પ્રોડક્ટ્સ મળ્યા:`,
-      imageNeedsVision: 'ફોટો દ્વારા દવા ઓળખવા માટે AI Vision API સક્રિય હોવું જરૂરી છે. કૃપા કરીને દવાનું બ્રાન્ડ નામ અથવા સોલ્ટ કમ્પોઝિશન ટાઇપ કરો જેથી હું લાઇવ સ્ટોક અને ભાવ તપાસી શકું.',
-      medicalSafety: 'હું ફાર્માસ્યુટિકલ હોલસેલ સહાયક છું, ડૉક્ટર નથી. હું રોગનું નિદાન કરી શકતો નથી કે દવા/ડોઝ લખી શકતો નથી. તબીબી સલાહ માટે કૃપા કરીને લાયકાત ધરાવતા ડૉક્ટર અથવા ફાર્માસિસ્ટનો સંપર્ક કરો.',
-      greeting: (s) => `નમસ્તે! હું **નિયાંશ AI** છું — નિયાંશ ફાર્માનો સત્તાવાર હોલસેલ સહાયક.\n\nઅમારા લાઇવ ડેટાબેઝમાં **${s.totalProducts}** પ્રોડક્ટ્સ અને **${s.totalCompanies}** કંપનીઓ ઉપલબ્ધ છે. તમે બ્રાન્ડ નામ, સોલ્ટ, કંપની, ટ્રેડ સ્કીમ (10+1) અથવા સ્ટોક વિશે પૂછી શકો છો.`,
-      orderGuide: `નિયાંશ ફાર્મા પર હોલસેલ ઓર્ડર કરવા માટે:\n1. જરૂરી દવાઓ શોધીને **Enquiry Cart** માં ઉમેરો.\n2. જથ્થો (Quantity) પસંદ કરીને કેમિસ્ટ/ડ્રગ લાયસન્સ વિગતો સાથે સબમિટ કરો.\n3. અમારી ટીમ બિલ અને ડિસ્પેચ કન્ફર્મ કરશે.`,
+      generalFallbackUnavailable: 'સામાન્ય વિષયો (કોડિંગ, શિક્ષણ, બિઝનેસ કે સામાન્ય જ્ઞાન) પર સંપૂર્ણ ChatGPT-સ્તરના જવાબો માટે સર્વર પર `GEMINI_API_KEY` સેટ હોવું જરૂરી છે. હાલ લાઇવ નિયાંશ ફાર્મા મેડિસિન, સોલ્ટ, સ્ટોક અને ટ્રેડ સ્કીમ સર્ચ તરત જ ઉપલબ્ધ છે.',
+      imageNeedsVision: 'ફોટો દ્વારા દવા ઓળખવા માટે AI Vision API સક્રિય હોવું જરૂરી છે. કૃપા કરીને દવાનું બ્રાન્ડ નામ અથવા સોલ્ટ કમ્પોઝિશન ટાઇપ કરો.',
+      medicalSafety: 'હું ફાર્માસ્યુટિકલ સહાયક છું, ડૉક્ટર નથી. હું રોગનું નિદાન કરી શકતો નથી કે દવા/ડોઝ લખી શકતો નથી. તબીબી સલાહ માટે કૃપા કરીને લાયકાત ધરાવતા ડૉક્ટર અથવા ફાર્માસિસ્ટનો સંપર્ક કરો.',
+      greeting: (s) => `નમસ્તે! હું **નિયાંશ AI** છું. તમે મને સામાન્ય જ્ઞાન, કોડિંગ, બિઝનેસ અથવા નિયાંશ ફાર્માના **${s.totalProducts}** લાઇવ મેડિસિન પ્રોડક્ટ્સ, સ્ટોક અને સ્કીમ્સ વિશે કંઈ પણ પૂછી શકો છો.`,
+      orderGuide: `નિયાંશ ફાર્મા પર હોલસેલ ઓર્ડર કરવા માટે:\n1. જરૂરી દવાઓ શોધીને **Enquiry Cart** માં ઉમેરો.\n2. જથ્થો પસંદ કરીને કેમિસ્ટ/ડ્રગ લાયસન્સ વિગતો સાથે સબમિટ કરો.\n3. અમારી ટીમ બિલ અને ડિસ્પેચ કન્ફર્મ કરશે.`,
       notFound: (q, s) => `"${q}" માટે અમારા લાઇવ કૅટેલોગમાં ચોક્કસ મેળ ખાતી દવા મળી નથી. કૃપા કરીને સોલ્ટનું નામ (જેમ કે Paracetamol, Pantoprazole) અથવા કંપનીનું નામ લખીને પ્રયાસ કરો, અથવા ${NIYANSH_CONTACT.phone} પર સંપર્ક કરો. (હાલ ${s.inStockProducts} પ્રોડક્ટ્સ સ્ટોકમાં છે.)`,
       defaultChips: ['પેરાસિટામોલ 650 દવાઓ શોધો', 'ચાલુ ટ્રેડ સ્કીમ્સ જુઓ', 'કંપની મુજબ દવાઓ શોધો'],
     };
@@ -1023,9 +1044,10 @@ function getLocalizedTemplates(lang) {
       ongoing: 'चालू',
       foundHeader: (n) => `नियांश फार्मा लाइव कैटलॉग से प्राप्त विवरण (${n}):`,
       foundTableHeader: (n) => `नियांश फार्मा लाइव कैटलॉग में ${n} उत्पाद मिले:`,
-      imageNeedsVision: 'फ़ोटो से दवा पहचानने के लिए AI Vision API सक्रिय होना आवश्यक है। कृपया दवा का ब्रांड नाम या सॉल्ट लिखें ताकि मैं लाइव स्टॉक और दरें जांच सकूँ।',
-      medicalSafety: 'मैं एक फार्मास्युटिकल थोक सहायक हूँ, डॉक्टर नहीं। मैं किसी बीमारी का निदान नहीं कर सकता और न ही दवा या खुराक की सलाह दे सकता हूँ। चिकित्सकीय सलाह के लिए कृपया योग्य डॉक्टर या फार्मासिस्ट से संपर्क करें।',
-      greeting: (s) => `नमस्ते! मैं **नियांश AI** हूँ — नियांश फार्मा का आधिकारिक थोक सहायक।\n\nहमारे लाइव डेटाबेस में **${s.totalProducts}** उत्पाद और **${s.totalCompanies}** कंपनियाँ उपलब्ध हैं। आप ब्रांड, सॉल्ट, कंपनी, ट्रेड स्कीम (10+1) या स्टॉक के बारे में पूछ सकते हैं।`,
+      generalFallbackUnavailable: 'सामान्य विषयों (कोडिंग, शिक्षा, व्यवसाय या सामान्य ज्ञान) पर पूर्ण ChatGPT-स्तरीय उत्तरों के लिए सर्वर पर `GEMINI_API_KEY` कॉन्फ़िगर होना आवश्यक है। अभी लाइव नियांश फार्मा दवा, सॉल्ट, स्टॉक और ट्रेड स्कीम खोज पूरी तरह सक्रिय है।',
+      imageNeedsVision: 'फ़ोटो से दवा पहचानने के लिए AI Vision API सक्रिय होना आवश्यक है। कृपया दवा का ब्रांड नाम या सॉल्ट लिखें।',
+      medicalSafety: 'मैं एक AI और फार्मास्युटिकल सहायक हूँ, डॉक्टर नहीं। मैं किसी बीमारी का निदान नहीं कर सकता और न ही दवा या खुराक की सलाह दे सकता हूँ। चिकित्सकीय सलाह के लिए कृपया योग्य डॉक्टर या फार्मासिस्ट से संपर्क करें।',
+      greeting: (s) => `नमस्ते! मैं **नियांश AI** हूँ। आप मुझसे सामान्य ज्ञान, प्रोग्रामिंग, व्यवसाय या नियांश फार्मा के **${s.totalProducts}** लाइव दवा उत्पादों, स्टॉक और स्कीमों के बारे में कुछ भी पूछ सकते हैं।`,
       orderGuide: `नियांश फार्मा पर थोक ऑर्डर देने के लिए:\n1. आवश्यक दवाएं खोजकर **Enquiry Cart** में जोड़ें।\n2. मात्रा चुनें और अपने केमिस्ट/ड्रग लाइसेंस विवरण के साथ सबमिट करें।\n3. हमारी सेल्स टीम इनवॉइस और डिस्पैच की पुष्टि करेगी।`,
       notFound: (q, s) => `"${q}" के लिए हमारे लाइव कैटलॉग में सटीक मिलान नहीं मिला। कृपया सॉल्ट नाम (जैसे Paracetamol, Pantoprazole) या कंपनी का नाम लिखें, या ${NIYANSH_CONTACT.phone} पर संपर्क करें।`,
       defaultChips: ['पैरासिटामोल 650 दवाएं खोजें', 'मौजूदा ट्रेड स्कीम्स देखें', 'कंपनी के अनुसार दवाएं खोजें'],
@@ -1045,9 +1067,10 @@ function getLocalizedTemplates(lang) {
     ongoing: 'Ongoing',
     foundHeader: (n) => `Here ${n === 1 ? 'is the verified product' : `are ${n} verified products`} from the **Niyansh Pharma** live database:`,
     foundTableHeader: (n) => `Here are ${n} matching formulations from the **Niyansh Pharma** live catalog:`,
-    imageNeedsVision: 'Medicine photo identification requires AI Vision to be enabled on the server. Please type the medicine brand name or active salt composition, and I will check the live Niyansh Pharma database right away.',
-    medicalSafety: 'I am a pharmaceutical wholesale & product information assistant, not a doctor. I cannot diagnose conditions, prescribe medicines, recommend dosage instructions, or approve clinical substitutions. Please consult a qualified doctor or registered pharmacist for clinical decisions.',
-    greeting: (s) => `Hello! Welcome to **Niyansh AI** — Niyansh Pharma's wholesale pharmaceutical assistant.\n\nOur live database currently tracks **${s.totalProducts}** active products across **${s.totalCompanies}** verified manufacturers. Ask me about medicine identification, salt searches, stock availability, wholesale PTR, or 10+1 trade schemes!`,
+    generalFallbackUnavailable: 'Open-domain general AI reasoning (coding, academics, business strategy, and general Q&A) requires `GEMINI_API_KEY` to be configured on the server, which is currently unset. Live **Niyansh Pharma** medicine, salt, stock, and trade scheme search is active right now—feel free to ask any catalog question!',
+    imageNeedsVision: 'Medicine photo identification requires `GEMINI_API_KEY` (AI Vision) on the server. Please type the brand name or salt composition, and I will check the live Niyansh Pharma database right away.',
+    medicalSafety: 'I am an AI assistant, not a doctor. I cannot diagnose conditions, prescribe medicines, recommend dosage instructions, or approve clinical substitutions. Please consult a qualified doctor or registered pharmacist for clinical decisions.',
+    greeting: (s) => `Hello! I'm **Niyansh AI**. Ask me anything—from general knowledge, coding, and business questions to live **Niyansh Pharma** medicine search (${s.totalProducts} products across ${s.totalCompanies} companies), stock, and 10+1 schemes.`,
     orderGuide: `To place a wholesale order with **Niyansh Pharma**:\n1. Search for your required medicines and add them to your **Enquiry Cart**.\n2. Confirm quantities and submit with your GSTIN / Drug License details.\n3. Our Rajkot dispatch desk will confirm invoice pricing and express delivery.`,
     notFound: (q, s) => `I could not find an exact match for "${q}" in the connected Niyansh Pharma live inventory (${s.inStockProducts} items currently in stock). Try searching by salt composition (e.g., Paracetamol, Pantoprazole), manufacturer name, or contact our wholesale desk at ${NIYANSH_CONTACT.phone}.`,
     defaultChips: ['Find Paracetamol 650 formulations', 'View current trade schemes', 'Search by salt composition'],
@@ -1059,6 +1082,7 @@ module.exports = {
   NIYANSH_CONTACT,
   clearEngineCaches,
   detectLanguage,
+  isPharmaDomainQuery,
   detectIntent,
   extractSearchContext,
   findFuzzyCorrections,

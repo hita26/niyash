@@ -3,6 +3,7 @@ const router = express.Router();
 const { optionalProtect } = require('../middleware/authMiddleware');
 const {
   detectLanguage,
+  isPharmaDomainQuery,
   detectIntent,
   searchCatalogAndContext,
   buildSystemInstruction,
@@ -19,64 +20,103 @@ function isUserAuthorisedForWholesale(user) {
 }
 
 /**
- * Call Google Gemini REST API with multi-turn contents and optional inline image.
+ * Format verified Gemini grounding source citations if Google Search tool returned metadata.
  */
-async function callGemini({ contents, systemInstruction, maxOutputTokens = 1200, temperature = 0.3 }) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
+function formatGroundingSources(candidate) {
+  const chunks = candidate?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks) || chunks.length === 0) return '';
 
-  const models = ['gemini-2.5-flash', 'gemini-1.5-flash'];
-
-  for (const model of models) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const payload = {
-        contents,
-        generationConfig: {
-          temperature,
-          maxOutputTokens,
-        },
-      };
-
-      if (systemInstruction) {
-        payload.systemInstruction = {
-          parts: [{ text: systemInstruction }],
-        };
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 16000);
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text.trim();
-      } else {
-        const errorText = await res.text();
-        console.warn(`Gemini API (${model}) returned status ${res.status}:`, errorText);
-      }
-    } catch (err) {
-      console.warn(`Gemini call error on ${model}:`, err.message);
+  const links = [];
+  const seen = new Set();
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri;
+    const title = chunk?.web?.title || uri;
+    if (uri && !seen.has(uri)) {
+      seen.add(uri);
+      links.push(`• ${title}: ${uri}`);
+      if (links.length >= 4) break;
     }
   }
 
-  return null;
+  return links.length > 0 ? `\n\n**Sources:**\n${links.join('\n')}` : '';
+}
+
+/**
+ * Call Google Gemini REST API with multi-turn contents, optional inline image, and optional Google Search grounding.
+ */
+async function callGemini({
+  contents,
+  systemInstruction,
+  maxOutputTokens = 2048,
+  temperature = 0.5,
+  enableWebSearch = false,
+}) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return { text: null, usedWebSearch: false };
+
+  const models = ['gemini-2.5-flash', 'gemini-1.5-flash'];
+  const searchAttempts = enableWebSearch ? [true, false] : [false];
+
+  for (const useSearch of searchAttempts) {
+    for (const model of models) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const payload = {
+          contents,
+          generationConfig: {
+            temperature,
+            maxOutputTokens,
+          },
+        };
+
+        if (systemInstruction) {
+          payload.systemInstruction = {
+            parts: [{ text: systemInstruction }],
+          };
+        }
+
+        if (useSearch) {
+          payload.tools = [{ google_search: {} }];
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 18000);
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          const candidate = data?.candidates?.[0];
+          const text = candidate?.content?.parts?.map((p) => p?.text || '').join('').trim();
+          if (text) {
+            const sources = useSearch ? formatGroundingSources(candidate) : '';
+            return { text: `${text}${sources}`.trim(), usedWebSearch: useSearch };
+          }
+        } else {
+          const errorText = await res.text();
+          console.warn(`Gemini API (${model}, search=${useSearch}) returned status ${res.status}:`, errorText);
+        }
+      } catch (err) {
+        console.warn(`Gemini call error on ${model} (search=${useSearch}):`, err.message);
+      }
+    }
+  }
+
+  return { text: null, usedWebSearch: false };
 }
 
 /**
  * Extract brand/salt keywords from an uploaded medicine photo before DB lookup.
  */
 async function extractMedicineTermsFromImage(imageBase64, imageMimeType) {
-  const visionReply = await callGemini({
+  const { text } = await callGemini({
     contents: [
       {
         role: 'user',
@@ -95,12 +135,13 @@ async function extractMedicineTermsFromImage(imageBase64, imageMimeType) {
     ],
     maxOutputTokens: 100,
     temperature: 0.1,
+    enableWebSearch: false,
   });
 
-  return visionReply ? visionReply.replace(/[\r\n]+/g, ' ').trim() : '';
+  return text ? text.replace(/[\r\n]+/g, ' ').trim() : '';
 }
 
-// @desc    Chat with Niyansh AI Pharmaceutical Wholesale Assistant
+// @desc    Chat with Niyansh AI (General-purpose ChatGPT-level + Pharmaceutical Specialist)
 // @route   POST /api/ai/chat
 // @access  Public (Wholesale PTR, stock quantities & batch details unlocked for approved users)
 router.post('/chat', optionalProtect, async (req, res) => {
@@ -139,49 +180,65 @@ router.post('/chat', optionalProtect, async (req, res) => {
 
     const rawMessage = typeof message === 'string' ? message.trim() : '';
     if (!rawMessage && !hasImage) {
-      return res.status(400).json({ success: false, message: 'Message or medicine image is required' });
+      return res.status(400).json({ success: false, message: 'Message or image is required' });
     }
 
-    const userQuery = rawMessage || 'Identify this medicine photograph and check Niyansh Pharma catalog availability.';
+    const userQuery = rawMessage || 'Identify this photograph and provide relevant information.';
     const isAuthorised = isUserAuthorisedForWholesale(req.user);
     const detectedLang = detectLanguage(userQuery, language);
     const intent = detectIntent(userQuery);
     const hasApiKey = Boolean(process.env.GEMINI_API_KEY);
+    const isPharma = hasImage || isPharmaDomainQuery(userQuery, history);
 
-    // 1. If an image was uploaded and Gemini is configured, extract visible label terms for live DB lookup
-    let effectiveSearchQuery = userQuery;
-    if (hasImage && hasApiKey) {
-      const extractedTerms = await extractMedicineTermsFromImage(cleanImageBase64, cleanMime);
-      if (extractedTerms) {
-        effectiveSearchQuery = `${rawMessage} ${extractedTerms}`.trim();
+    // 1. Only run live MongoDB catalog lookup when query is pharma/inventory-related (or greeting stats)
+    let catalogData = {
+      products: [],
+      companies: [],
+      bulletins: [],
+      catalogStats: { totalProducts: 0, inStockProducts: 0, schemeProducts: 0, totalCompanies: 0, forms: [], categories: [] },
+      searchNotes: [],
+      usedHistoryContext: false,
+      keywords: [],
+    };
+
+    if (isPharma || intent.isGreeting) {
+      let effectiveSearchQuery = userQuery;
+      if (hasImage && hasApiKey) {
+        const extractedTerms = await extractMedicineTermsFromImage(cleanImageBase64, cleanMime);
+        if (extractedTerms) {
+          effectiveSearchQuery = `${rawMessage} ${extractedTerms}`.trim();
+        }
       }
+
+      catalogData = await searchCatalogAndContext({
+        query: effectiveSearchQuery,
+        history,
+        isAuthorised,
+      });
     }
 
-    // 2. Query live MongoDB Products, Companies, and Trade Scheme Bulletins
-    const catalogData = await searchCatalogAndContext({
-      query: effectiveSearchQuery,
-      history,
-      isAuthorised,
-    });
-
-    // 3. Build multi-turn Gemini contents + grounded system instruction
+    // 2. Call Gemini with 16-turn conversation memory and adaptive general/pharma mode
     let aiReply = null;
+    let usedWebSearch = false;
+
     if (hasApiKey) {
       const systemInstruction = buildSystemInstruction({
         isAuthorised,
         user: req.user,
         catalogData,
         hasImage,
+        isPharma,
+        webSearchEnabled: !isPharma,
       });
 
       const contents = [];
       if (Array.isArray(history)) {
-        for (const turn of history.slice(-8)) {
+        for (const turn of history.slice(-16)) {
           if (!turn || !turn.text || typeof turn.text !== 'string') continue;
           const role = turn.role === 'model' ? 'model' : 'user';
           contents.push({
             role,
-            parts: [{ text: turn.text.slice(0, 2000) }],
+            parts: [{ text: turn.text.slice(0, 4000) }],
           });
         }
       }
@@ -196,21 +253,24 @@ router.post('/chat', optionalProtect, async (req, res) => {
         });
       }
 
-      // Gemini requires alternating or valid user turn at the end
       if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
         contents.pop();
       }
       contents.push({ role: 'user', parts: currentParts });
 
-      aiReply = await callGemini({
+      const geminiResult = await callGemini({
         contents,
         systemInstruction,
-        maxOutputTokens: 1200,
-        temperature: 0.3,
+        maxOutputTokens: 2048,
+        temperature: isPharma ? 0.3 : 0.55,
+        enableWebSearch: !isPharma && !hasImage,
       });
+
+      aiReply = geminiResult.text;
+      usedWebSearch = geminiResult.usedWebSearch;
     }
 
-    // 4. Smart Catalog Fallback if Gemini is unconfigured or unavailable
+    // 3. Fallback when Gemini is unconfigured or unreachable
     const fallbackResult = generateSmartFallbackReply({
       query: userQuery,
       intent,
@@ -219,6 +279,7 @@ router.post('/chat', optionalProtect, async (req, res) => {
       catalogData,
       fuzzyNotes: catalogData.searchNotes,
       hasImage,
+      isPharma,
     });
 
     if (!aiReply) {
@@ -228,9 +289,11 @@ router.post('/chat', optionalProtect, async (req, res) => {
     return res.json({
       success: true,
       reply: aiReply,
-      suggestedProducts: catalogData.products.slice(0, 6),
-      followUpSuggestions: fallbackResult.followUpSuggestions,
+      suggestedProducts: isPharma ? catalogData.products.slice(0, 6) : [],
+      followUpSuggestions: isPharma ? fallbackResult.followUpSuggestions : [],
       isAuthorised,
+      isPharma,
+      usedWebSearch,
       detectedLanguage: detectedLang,
       hasApiKey,
     });
@@ -255,6 +318,8 @@ router.get('/status', (req, res) => {
     active: true,
     geminiEnabled,
     visionSupported: geminiEnabled,
+    webSearchGrounding: geminiEnabled,
+    mode: geminiEnabled ? 'general-and-pharma' : 'catalog-specialist-fallback',
     provider: geminiEnabled ? 'Google Gemini AI + Live MongoDB Catalog' : 'Niyansh Live Catalog Engine',
     service: 'Niyansh Pharma AI Engine',
     supportedLanguages: ['en', 'gu', 'hi'],

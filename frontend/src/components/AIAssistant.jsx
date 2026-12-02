@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   Sparkles, X, Send, Bot, RefreshCw, ShoppingBag,
-  Check, Info, Package, Camera, ShieldCheck, Lock, Tag
+  Check, Info, Package, Camera, ShieldCheck, Lock, Tag, Maximize2, Minimize2
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -63,6 +63,22 @@ function FormattedMessage({ text, isUser }) {
   while (i < lines.length) {
     const line = lines[i];
 
+    // Detect fenced code block (```lang ... ```)
+    if (line.trim().startsWith('```')) {
+      const langLabel = line.trim().slice(3).trim();
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length && lines[i].trim().startsWith('```')) {
+        i++;
+      }
+      blocks.push({ type: 'code', lang: langLabel, code: codeLines.join('\n') });
+      continue;
+    }
+
     // Detect Markdown table: current line has pipes and next line is separator
     if (
       line.includes('|') &&
@@ -87,6 +103,50 @@ function FormattedMessage({ text, isUser }) {
   return (
     <>
       {blocks.map((block, bIdx) => {
+        if (block.type === 'code') {
+          return (
+            <div
+              key={bIdx}
+              style={{
+                margin: '8px 0',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                border: '1px solid #334155',
+                backgroundColor: '#0f172a',
+                color: '#e2e8f0',
+              }}
+            >
+              {block.lang && (
+                <div
+                  style={{
+                    backgroundColor: '#1e293b',
+                    color: '#94a3b8',
+                    fontSize: '10px',
+                    fontWeight: 600,
+                    padding: '4px 10px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.4px',
+                  }}
+                >
+                  {block.lang}
+                </div>
+              )}
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '10px',
+                  overflowX: 'auto',
+                  fontSize: '11.5px',
+                  lineHeight: '1.45',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                }}
+              >
+                <code>{block.code}</code>
+              </pre>
+            </div>
+          );
+        }
+
         if (block.type === 'table') {
           return (
             <div
@@ -220,6 +280,7 @@ export default function AIAssistant({ addToCart }) {
   const isAdmin = location.pathname.startsWith('/admin');
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState(() => [
     {
       id: 'welcome-1',
@@ -329,7 +390,7 @@ export default function AIAssistant({ addToCart }) {
     try {
       const history = messages
         .filter((m) => m.id !== 'welcome-1' && m.id !== 'welcome-reset')
-        .slice(-8)
+        .slice(-16)
         .map((m) => ({
           role: m.sender === 'user' ? 'user' : 'model',
           text: m.text,
@@ -596,10 +657,10 @@ export default function AIAssistant({ addToCart }) {
             position: 'fixed',
             bottom: '24px',
             right: '24px',
-            width: '440px',
+            width: isExpanded ? '680px' : '440px',
             maxWidth: 'calc(100vw - 32px)',
-            height: '620px',
-            maxHeight: 'calc(100vh - 96px)',
+            height: isExpanded ? '720px' : '620px',
+            maxHeight: 'calc(100vh - 72px)',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
             boxShadow: '0 20px 50px rgba(12, 61, 108, 0.24), 0 0 0 1px rgba(12, 61, 108, 0.08)',
@@ -608,6 +669,7 @@ export default function AIAssistant({ addToCart }) {
             zIndex: 10000,
             overflow: 'hidden',
             fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+            transition: 'width 0.22s ease, height 0.22s ease',
             animation: 'aiModalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards',
           }}
         >
@@ -668,6 +730,27 @@ export default function AIAssistant({ addToCart }) {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <button
+                onClick={() => setIsExpanded((prev) => !prev)}
+                title={isExpanded ? 'Compact View' : 'Expand View'}
+                aria-label={isExpanded ? 'Compact View' : 'Expand View'}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  cursor: 'pointer',
+                  padding: '6px',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              >
+                {isExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+
               <button
                 onClick={resetChat}
                 title="Clear Chat"

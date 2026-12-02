@@ -111,8 +111,6 @@ export default function PaymentGatewayModal({
   const [errorMessage, setErrorMessage] = useState('');
   const [completedReceipt, setCompletedReceipt] = useState(null);
 
-  const [useOfficialStaticQr, setUseOfficialStaticQr] = useState(false);
-
   // Dynamic Payment & Bank Account Settings from Admin
   const [paymentSettings, setPaymentSettings] = useState({
     merchantUpiId: '9909923130@kotak',
@@ -839,26 +837,42 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
                       alignItems: 'center'
                     }}
                   >
-                    {/* QR Code Container */}
+                    {/* Single Unified Official Kotak QR Code Container */}
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
                       <div
                         style={{
                           backgroundColor: '#ffffff',
-                          padding: '8px',
-                          borderRadius: '12px',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
-                          border: '1px solid #e2e8f0',
-                          position: 'relative'
+                          padding: '10px',
+                          borderRadius: '14px',
+                          boxShadow: '0 4px 14px rgba(0,0,0,0.07)',
+                          border: '1.5px solid #cbd5e1',
+                          position: 'relative',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '8px'
                         }}
                       >
+                        <div style={{
+                          width: '100%',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          color: '#0c3d6c'
+                        }}>
+                          Pay {formatINR(amountToPay)} to NIYANSH PHARMA
+                        </div>
                         <img
-                          src={useOfficialStaticQr ? '/kotak-upi-qr.jpg' : qrCodeUrl}
-                          alt="Niyansh Pharma Kotak UPI QR"
-                          style={{ width: useOfficialStaticQr ? '160px' : '150px', height: useOfficialStaticQr ? 'auto' : '150px', maxHeight: '220px', objectFit: 'contain', display: 'block', borderRadius: '8px' }}
+                          src="/kotak-upi-qr.jpg"
+                          alt="Niyansh Pharma Kotak Mahindra Bank UPI QR (9909923130@kotak)"
+                          style={{ width: '190px', height: 'auto', maxHeight: '280px', objectFit: 'contain', display: 'block', borderRadius: '8px' }}
                           onError={(e) => {
                             if (!e.target.dataset.fallbackUsed) {
                               e.target.dataset.fallbackUsed = 'true';
-                              e.target.src = '/kotak-upi-qr.jpg';
+                              e.target.src = qrCodeUrl;
                             } else {
                               e.target.style.display = 'none';
                               if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
@@ -867,8 +881,8 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
                         />
                         <div
                           style={{
-                            width: '150px',
-                            height: '150px',
+                            width: '170px',
+                            height: '170px',
                             display: 'none',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -882,42 +896,8 @@ _${t('payment.support', 'Support: +91 99099 23130')}_`;
                           <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#475569' }}>UPI: {merchantUpiId}</span>
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setUseOfficialStaticQr(false)}
-                          style={{
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            backgroundColor: !useOfficialStaticQr ? '#0c3d6c' : '#ffffff',
-                            color: !useOfficialStaticQr ? '#ffffff' : '#475569',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Amount QR
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setUseOfficialStaticQr(true)}
-                          style={{
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            backgroundColor: useOfficialStaticQr ? '#0c3d6c' : '#ffffff',
-                            color: useOfficialStaticQr ? '#ffffff' : '#475569',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Kotak Bank QR
-                        </button>
-                      </div>
-                      <span style={{ marginTop: '6px', fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
-                        {t('payment.scanToPay', 'Scan QR Code using any UPI App')}
+                      <span style={{ marginTop: '8px', fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                        {t('payment.scanToPay', 'Scan Kotak QR Code using any UPI App')}
                       </span>
                       <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
                         {['GPay', 'PhonePe', 'Paytm', 'BHIM'].map((app) => (

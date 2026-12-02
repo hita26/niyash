@@ -1308,11 +1308,183 @@ async function sendSuperAdminNewChemistAlertEmail({ storeName, contactPerson, em
   }
 }
 
+/**
+ * Sends an Amazon-style clean security Password Recovery email with:
+ * - Request context (When, Device, Near)
+ * - 6-digit verification code (HTML + plain text for Gmail OTP cards)
+ * - One-click "click here to deny" URL to cancel unauthorized reset attempts
+ */
+async function sendPasswordRecoveryEmail({
+  to,
+  name,
+  email,
+  otp,
+  whenText,
+  deviceText,
+  locationText,
+  denyUrl
+}) {
+  try {
+    const transporter = getTransporter();
+    const fromAddress = process.env.EMAIL_FROM || '"Niyansh Pharma" <info@niyanshpharma.com>';
+    const emailSubject = 'niyanshpharma.com: Password recovery';
+    const recipientName = name || 'Valued Partner';
+    const safeEmail = email || to;
+    const safeWhen = whenText || new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' India Standard Time';
+    const safeDevice = deviceText || 'Web Browser (Desktop)';
+    const safeLocation = locationText || 'Gujarat, India';
+    const safeDenyUrl = denyUrl || 'https://niyanshpharma.com';
+
+    const escapeHtml = (str) => String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    const safeNameHtml = escapeHtml(recipientName);
+    const safeEmailHtml = escapeHtml(safeEmail);
+    const safeWhenHtml = escapeHtml(safeWhen);
+    const safeDeviceHtml = escapeHtml(safeDevice);
+    const safeLocationHtml = escapeHtml(safeLocation);
+    const safeOtpHtml = escapeHtml(otp);
+
+    const textContent = `${recipientName},
+
+Someone is attempting to reset the password of your Niyansh Pharma account (${safeEmail}).
+
+When: ${safeWhen}
+Device: ${safeDevice}
+Near: ${safeLocation}
+
+If this was you, your verification code is:
+${otp}
+
+Valid for 15 minutes. Don't share it with others.
+
+If you didn't request it, click here to deny:
+${safeDenyUrl}
+
+© ${new Date().getFullYear()} Niyansh Pharma Wholesale Distribution. All rights reserved.`;
+
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>niyanshpharma.com: Password recovery</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f6f8;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">
+          <!-- Header -->
+          <tr>
+            <td style="padding:20px 28px;border-bottom:2px solid #0c3d6c;background-color:#ffffff;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" style="font-size:19px;font-weight:900;color:#0c3d6c;letter-spacing:0.3px;">
+                    niyansh<span style="color:#ea580c;">pharma</span>.com
+                  </td>
+                  <td align="right" style="font-size:14px;font-weight:600;color:#4b5563;">
+                    Password recovery
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:26px 28px 22px;">
+              <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#111827;">
+                ${safeNameHtml},
+              </p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.55;color:#374151;">
+                Someone is attempting to reset the password of your Niyansh Pharma account (<strong>${safeEmailHtml}</strong>).
+              </p>
+
+              <!-- Attempt Metadata Box (When / Device / Near) -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:12px 16px;font-size:13px;line-height:1.65;color:#334155;">
+                    <div><strong style="color:#0f172a;">When:</strong> ${safeWhenHtml}</div>
+                    <div><strong style="color:#0f172a;">Device:</strong> ${safeDeviceHtml}</div>
+                    <div><strong style="color:#0f172a;">Near:</strong> ${safeLocationHtml}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 10px;font-size:14px;color:#111827;font-weight:600;">
+                If this was you, your verification code is:
+              </p>
+
+              <!-- Verification Code Box -->
+              <div style="background-color:#f0f7ff;border:1px dashed #0c3d6c;border-radius:8px;padding:16px 14px;text-align:center;margin:12px 0 18px;">
+                <div style="font-size:32px;font-weight:800;letter-spacing:7px;color:#0c3d6c;font-family:'Courier New',Courier,monospace;">
+                  ${safeOtpHtml}
+                </div>
+                <div style="margin-top:6px;font-size:12px;color:#64748b;">
+                  Valid for 15 minutes
+                </div>
+              </div>
+
+              <p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#374151;">
+                If you didn't request it: <a href="${safeDenyUrl}" style="color:#0c3d6c;font-weight:700;text-decoration:underline;">click here to deny.</a>
+              </p>
+
+              <p style="margin:0 0 18px;font-size:13px;font-weight:700;color:#dc2626;">
+                Don't share this code with others.
+              </p>
+
+              <!-- Link Safety Note -->
+              <div style="border-top:1px solid #e5e7eb;padding-top:14px;font-size:11.5px;line-height:1.55;color:#6b7280;">
+                <strong>Is it safe to follow this link?</strong><br />
+                The deny link in this email points to your Niyansh Pharma security endpoint. If you prefer, you can copy and paste this URL into your browser:<br />
+                <span style="word-break:break-all;color:#0c3d6c;">${safeDenyUrl}</span>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:14px 28px;background-color:#f8fafc;border-top:1px solid #e5e7eb;font-size:11.5px;line-height:1.5;color:#6b7280;text-align:center;">
+              &copy; ${new Date().getFullYear()} Niyansh Pharma Wholesale Distribution. All rights reserved.<br />
+              Wholesale Support: +91 99099 23130 &bull; info@niyanshpharma.com
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    if (!transporter) {
+      return { success: false, pendingConfig: true, html: htmlContent, text: textContent };
+    }
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject: emailSubject,
+      text: textContent,
+      html: htmlContent
+    });
+
+    return { success: true, messageId: info.messageId, html: htmlContent, text: textContent };
+  } catch (err) {
+    console.error('[EmailService] Password recovery email error:', err.message);
+    return { success: false, error: err.message };
+  }
+}
+
 module.exports = {
   getTransporter,
   sendAdminWelcomeEmail,
   sendChemistRegistrationPendingEmail,
   sendSuperAdminNewChemistAlertEmail,
   sendChemistApprovalEmail,
-  sendChemistRejectionEmail
+  sendChemistRejectionEmail,
+  sendPasswordRecoveryEmail
 };

@@ -8,12 +8,13 @@ const fs = require('fs');
 const User = require('../models/User');
 const cloudinary = require('../config/cloudinary');
 const { protect, adminOnly, superAdminOnly } = require('../middleware/authMiddleware');
-const { logAuditEvent } = require('../utils/auditLogger');
+const { logAuditEvent, getDeviceSummary } = require('../utils/auditLogger');
 const {
   sendChemistRegistrationPendingEmail,
   sendSuperAdminNewChemistAlertEmail,
   sendChemistApprovalEmail,
-  sendChemistRejectionEmail
+  sendChemistRejectionEmail,
+  sendPasswordRecoveryEmail
 } = require('../utils/emailService');
 
 let nodemailer;
@@ -611,58 +612,50 @@ router.post('/forgot-password', async (req, res) => {
     user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 mins expiry
     await user.save();
 
+    // Build Amazon-style security context (When, Device, Near, Deny Link)
+    const whenText = new Date().toLocaleString('en-US', {
+      timeZone: 'Asia/Kolkata',
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }) + ' India Standard Time';
+
+    const deviceText = getDeviceSummary(req);
+
+    const cityHdr = req.headers['x-vercel-ip-city'] ? decodeURIComponent(String(req.headers['x-vercel-ip-city'])) : '';
+    const regionHdr = req.headers['x-vercel-ip-country-region'] ? String(req.headers['x-vercel-ip-country-region']) : '';
+    const countryHdr = req.headers['x-vercel-ip-country'] || req.headers['cf-ipcountry'] || '';
+    const locationParts = [cityHdr, regionHdr === 'GJ' ? 'Gujarat' : regionHdr, countryHdr === 'IN' ? 'India' : countryHdr].filter(Boolean);
+    const locationText = locationParts.length > 0 ? locationParts.join(', ') : 'Gujarat, India';
+
+    const denyToken = jwt.sign(
+      { id: user._id, purpose: 'deny-reset', otp },
+      process.env.JWT_SECRET || 'niyansh_pharma_jwt_secret_key_2026',
+      { expiresIn: '15m' }
+    );
+    const reqHost = req.get('host') || 'niyanshpharma.com';
+    const isLocalHost = reqHost.includes('localhost') || reqHost.includes('127.0.0.1');
+    const baseProto = isLocalHost ? req.protocol : 'https';
+    const denyUrl = `${baseProto}://${reqHost}/api/users/deny-reset?token=${encodeURIComponent(denyToken)}`;
+
     let emailSent = false;
-    const smtpHost = process.env.SMTP_HOST || 'smtpout.secureserver.net';
-    const smtpUser = process.env.SMTP_USER || process.env.EMAIL_USER || 'info@niyanshpharma.com';
-    const smtpPass = process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '@Neeya232026';
-    const smtpPort = Number(process.env.SMTP_PORT) || 465;
-
-    if (nodemailer && smtpUser && smtpPass) {
-      try {
-        const transporterConfig = {
-          host: smtpHost,
-          port: smtpPort,
-          secure: smtpPort === 465,
-          auth: { user: smtpUser, pass: smtpPass },
-          tls: { rejectUnauthorized: false }
-        };
-
-        const transporter = nodemailer.createTransport(transporterConfig);
-        await transporter.sendMail({
-          from: process.env.EMAIL_FROM || `"Niyansh Pharma Wholesale" <${smtpUser}>`,
-          to: user.email,
-          subject: `Password Reset Verification Code: ${otp} - Niyansh Pharma`,
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 550px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
-              <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="color: #0c3d6c; margin: 0; font-size: 22px; font-weight: 800;">NIYANSH PHARMA</h2>
-                <p style="color: #64748b; margin: 4px 0 0 0; font-size: 13px;">Wholesale Pharmaceutical Distributor</p>
-              </div>
-              <div style="border-top: 1px solid #f1f5f9; padding-top: 20px;">
-                <p style="color: #1e293b; font-size: 15px; margin-bottom: 12px;">Hello <strong>${user.name || 'Valued Retailer'}</strong>,</p>
-                <p style="color: #475569; font-size: 14px; line-height: 1.6; margin-bottom: 20px;">
-                  We received a request to reset your password for your Niyansh Pharma Chemist Wholesale account (<strong>${user.email}</strong>).
-                </p>
-                <div style="background-color: #f0f7ff; border: 1px dashed #0c3d6c; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
-                  <div style="color: #64748b; font-size: 12px; text-transform: uppercase; font-weight: 600; letter-spacing: 1px; margin-bottom: 8px;">Your 6-Digit Verification Code</div>
-                  <div style="font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #0c3d6c;">${otp}</div>
-                  <div style="color: #dc2626; font-size: 12px; margin-top: 8px;">Valid for 15 minutes only</div>
-                </div>
-                <p style="color: #475569; font-size: 13px; line-height: 1.5; margin-bottom: 16px;">
-                  Enter this code on the password reset screen to set your new password. If you did not make this request, please ignore this email or contact support.
-                </p>
-                <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
-                  Need urgent help? Wholesale Support Desk:<br />
-                  <strong>Call / WhatsApp:</strong> +91 99099 23130 | <strong>Email:</strong> info@niyanshpharma.com
-                </div>
-              </div>
-            </div>
-          `,
-        });
-        emailSent = true;
-      } catch (mailErr) {
-        console.error('Failed to send reset email:', mailErr.message);
-      }
+    try {
+      const mailRes = await sendPasswordRecoveryEmail({
+        to: user.email,
+        name: user.name,
+        email: user.email,
+        otp,
+        whenText,
+        deviceText,
+        locationText,
+        denyUrl
+      });
+      emailSent = Boolean(mailRes && mailRes.success);
+    } catch (mailErr) {
+      console.error('Failed to send reset email:', mailErr.message);
     }
 
     console.log(`[Forgot Password] OTP for ${user.email} (${user.phone || 'no phone'}): ${otp} (Email sent: ${emailSent})`);
@@ -676,6 +669,70 @@ router.post('/forgot-password', async (req, res) => {
   } catch (error) {
     console.error('Forgot password error:', error);
     return res.status(500).json({ message: 'Server error generating password reset code' });
+  }
+});
+
+// @desc    Deny / cancel an unauthorized password reset request from recovery email link
+// @route   GET /api/users/deny-reset
+// @access  Public (Signed 15m JWT token)
+router.get('/deny-reset', async (req, res) => {
+  const renderHtml = (title, message, isError = false) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} - Niyansh Pharma</title>
+  <style>
+    body { margin:0; padding:24px 16px; background:#f4f6f8; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; color:#0f172a; }
+    .card { max-width:480px; margin:40px auto; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:28px 24px; text-align:center; box-shadow:0 10px 28px rgba(15,23,42,0.06); }
+    .badge { display:inline-block; padding:6px 14px; border-radius:999px; font-size:12px; font-weight:800; margin-bottom:14px; background:${isError ? '#fef2f2' : '#ecfdf5'}; color:${isError ? '#dc2626' : '#047857'}; }
+    h1 { font-size:20px; margin:0 0 10px; color:#0c3d6c; }
+    p { font-size:14px; line-height:1.55; color:#475569; margin:0 0 22px; }
+    a.btn { display:inline-block; background:#0c3d6c; color:#fff; text-decoration:none; padding:11px 22px; border-radius:8px; font-weight:700; font-size:14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">${isError ? 'Link Invalid or Expired' : 'Security Action Completed'}</div>
+    <h1>${title}</h1>
+    <p>${message}</p>
+    <a class="btn" href="https://niyanshpharma.com">Return to Niyansh Pharma</a>
+  </div>
+</body>
+</html>`;
+
+  try {
+    const { token } = req.query;
+    if (!token) {
+      return res.status(400).send(renderHtml('Invalid Request', 'No verification token was provided.', true));
+    }
+
+    const decoded = jwt.verify(String(token), process.env.JWT_SECRET || 'niyansh_pharma_jwt_secret_key_2026');
+    if (!decoded || decoded.purpose !== 'deny-reset' || !decoded.id) {
+      return res.status(400).send(renderHtml('Invalid Token', 'This deny link is invalid.', true));
+    }
+
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(404).send(renderHtml('Account Not Found', 'The associated account could not be found.', true));
+    }
+
+    if (user.resetPasswordOtp && decoded.otp && user.resetPasswordOtp === String(decoded.otp)) {
+      user.resetPasswordOtp = undefined;
+      user.resetPasswordExpires = undefined;
+      await user.save();
+    }
+
+    return res.status(200).send(
+      renderHtml(
+        'Password Reset Request Denied',
+        `We have cancelled the password reset code for <strong>${user.email}</strong>. Your account password remains unchanged and secure. If you suspect unauthorized access, contact support at +91 99099 23130.`
+      )
+    );
+  } catch (err) {
+    return res.status(400).send(
+      renderHtml('Link Expired', 'This password reset link has already expired or been used.', true)
+    );
   }
 });
 

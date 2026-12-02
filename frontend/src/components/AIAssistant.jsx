@@ -1,30 +1,247 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { 
-  Sparkles, X, Send, Bot, RefreshCw, ShoppingBag, 
-  ChevronDown, ArrowRight, Check, AlertCircle, Info, Package
+import {
+  Sparkles, X, Send, Bot, RefreshCw, ShoppingBag,
+  Check, Info, Package, Camera, ShieldCheck, Lock, Tag
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4MB
+
+function renderInlineMarkdown(text) {
+  if (!text) return null;
+  const segments = text.split(/(\*\*.*?\*\*|`[^`]+`|\*[^*]+\*)/g);
+  return segments.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx} style={{ fontWeight: 700 }}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          style={{
+            backgroundColor: 'rgba(15, 23, 42, 0.07)',
+            padding: '1px 4px',
+            borderRadius: '4px',
+            fontSize: '0.9em',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx} style={{ color: '#475569' }}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+}
+
+function parseTableRow(line) {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function isTableSeparator(line) {
+  const trimmed = (line || '').trim();
+  if (!trimmed.includes('|') && !trimmed.includes('-')) return false;
+  const cells = parseTableRow(trimmed);
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function FormattedMessage({ text, isUser }) {
+  if (!text) return null;
+  const lines = text.split('\n');
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Detect Markdown table: current line has pipes and next line is separator
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparator(lines[i + 1])
+    ) {
+      const headers = parseTableRow(line);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+        rows.push(parseTableRow(lines[i]));
+        i++;
+      }
+      blocks.push({ type: 'table', headers, rows });
+      continue;
+    }
+
+    blocks.push({ type: 'line', text: line });
+    i++;
+  }
+
+  return (
+    <>
+      {blocks.map((block, bIdx) => {
+        if (block.type === 'table') {
+          return (
+            <div
+              key={bIdx}
+              style={{
+                overflowX: 'auto',
+                margin: '8px 0',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+              }}
+            >
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '11.5px',
+                  lineHeight: '1.35',
+                  color: '#0f172a',
+                  minWidth: '320px',
+                }}
+              >
+                <thead>
+                  <tr style={{ backgroundColor: '#0c3d6c', color: '#ffffff' }}>
+                    {block.headers.map((h, hIdx) => (
+                      <th
+                        key={hIdx}
+                        style={{
+                          padding: '6px 8px',
+                          textAlign: 'left',
+                          fontWeight: 600,
+                          whiteSpace: 'nowrap',
+                          borderBottom: '1px solid #1e293b',
+                        }}
+                      >
+                        {renderInlineMarkdown(h)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr
+                      key={rIdx}
+                      style={{
+                        backgroundColor: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                        borderBottom: '1px solid #e2e8f0',
+                      }}
+                    >
+                      {block.headers.map((_, cIdx) => (
+                        <td
+                          key={cIdx}
+                          style={{
+                            padding: '6px 8px',
+                            verticalAlign: 'top',
+                            fontWeight: cIdx === 0 ? 600 : 400,
+                          }}
+                        >
+                          {renderInlineMarkdown(row[cIdx] || '-')}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+
+        const line = block.text;
+        const trimmed = line.trim();
+
+        if (/^#{1,3}\s+/.test(trimmed)) {
+          const headingText = trimmed.replace(/^#{1,3}\s+/, '');
+          return (
+            <div
+              key={bIdx}
+              style={{
+                fontWeight: 700,
+                fontSize: '13.5px',
+                margin: '6px 0 3px',
+                color: isUser ? '#ffffff' : '#0c3d6c',
+              }}
+            >
+              {renderInlineMarkdown(headingText)}
+            </div>
+          );
+        }
+
+        if (trimmed.startsWith('• ') || trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          const content = trimmed.slice(2);
+          return (
+            <div key={bIdx} style={{ display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' }}>
+              <span style={{ color: isUser ? '#7dd3fc' : '#0284c7', fontWeight: 'bold' }}>•</span>
+              <span style={{ flex: 1 }}>{renderInlineMarkdown(content)}</span>
+            </div>
+          );
+        }
+
+        const numMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
+        if (numMatch) {
+          return (
+            <div key={bIdx} style={{ display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' }}>
+              <span style={{ color: isUser ? '#7dd3fc' : '#0c3d6c', fontWeight: 700 }}>{numMatch[1]}.</span>
+              <span style={{ flex: 1 }}>{renderInlineMarkdown(numMatch[2])}</span>
+            </div>
+          );
+        }
+
+        return (
+          <span
+            key={bIdx}
+            style={{
+              display: 'block',
+              minHeight: line === '' ? '7px' : 'auto',
+              margin: '2px 0',
+            }}
+          >
+            {renderInlineMarkdown(line)}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 export default function AIAssistant({ addToCart }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const { isLoggedIn, token, openAuth } = useAuth();
   const location = useLocation();
   const isAdmin = location.pathname.startsWith('/admin');
+
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([
+  const [messages, setMessages] = useState(() => [
     {
       id: 'welcome-1',
       sender: 'assistant',
-      text: t('aiAssistant.welcome', 'Hello! I am **Niyansh AI**, your pharmaceutical & stock assistant.\n\nAsk me about medicine availability, active generic compositions (salts), packing, or wholesale pricing!'),
+      text: t(
+        'aiAssistant.welcome',
+        'Hello! I am **Niyansh AI**, your pharmaceutical wholesale & stock assistant.\n\nAsk me about medicine identification, generic salts, live stock, wholesale PTR, or 10+1 trade schemes!'
+      ),
       timestamp: new Date(),
       suggestedProducts: [],
+      followUpSuggestions: [],
     },
   ]);
   const [inputMessage, setInputMessage] = useState('');
+  const [attachedImage, setAttachedImage] = useState(null); // { previewUrl, base64, mimeType, name }
+  const [uploadError, setUploadError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [addedItemIds, setAddedItemIds] = useState({});
+
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const isStandalone = typeof window !== 'undefined' && (
     window.matchMedia('(display-mode: standalone)').matches ||
@@ -32,57 +249,112 @@ export default function AIAssistant({ addToCart }) {
     document.body.classList.contains('standalone-pwa')
   );
 
-  // Quick suggestion chips
   const quickChips = [
-    t('aiAssistant.chip1', 'Amoxyclav 625 stock?'),
-    t('aiAssistant.chip2', 'Find Paracetamol formulations'),
-    t('aiAssistant.chip3', 'Antibiotics in stock'),
-    t('aiAssistant.chip4', 'How to place bulk order?'),
+    t('aiAssistant.chip1', 'Find Paracetamol 650 formulations'),
+    t('aiAssistant.chip2', 'View current trade schemes'),
+    t('aiAssistant.chip3', 'Search by salt composition'),
+    t('aiAssistant.chip4', 'Find medicines by manufacturer'),
+    t('aiAssistant.chip5', 'Check product availability'),
+    t('aiAssistant.chip6', 'Explore product catalogue'),
   ];
 
-  // Auto scroll to bottom of chat
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen]);
 
-  // Focus input on open
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 200);
     }
   }, [isOpen]);
 
+  const handleImageSelect = (e) => {
+    setUploadError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      setUploadError(t('aiAssistant.invalidImage', 'Please upload a JPG, PNG, or WEBP medicine photo.'));
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError(t('aiAssistant.imageTooLarge', 'Image size must be under 4 MB.'));
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+      if (base64) {
+        setAttachedImage({
+          previewUrl: dataUrl,
+          base64,
+          mimeType: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+          name: file.name,
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSendMessage = async (textToSend) => {
-    const query = (textToSend || inputMessage).trim();
-    if (!query || isLoading) return;
+    const query = (textToSend !== undefined ? textToSend : inputMessage).trim();
+    if ((!query && !attachedImage) || isLoading) return;
+
+    const imageSnapshot = attachedImage;
+    const displayUserText = query || t('aiAssistant.photoUploaded', 'Identify this medicine photograph');
 
     const userMsg = {
       id: `user-${Date.now()}`,
       sender: 'user',
-      text: query,
+      text: displayUserText,
+      imagePreview: imageSnapshot?.previewUrl || '',
       timestamp: new Date(),
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    setInputMessage('');
+    if (textToSend === undefined) setInputMessage('');
+    setAttachedImage(null);
+    setUploadError('');
     setIsLoading(true);
 
     try {
-      // Prepare message history for context
       const history = messages
-        .filter((m) => m.id !== 'welcome-1')
-        .slice(-6)
+        .filter((m) => m.id !== 'welcome-1' && m.id !== 'welcome-reset')
+        .slice(-8)
         .map((m) => ({
           role: m.sender === 'user' ? 'user' : 'model',
           text: m.text,
         }));
 
+      const headers = { 'Content-Type': 'application/json' };
+      const authToken = token || localStorage.getItem('niyansh_token');
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+
+      const payload = {
+        message: query,
+        history,
+        language,
+      };
+      if (imageSnapshot) {
+        payload.imageBase64 = imageSnapshot.base64;
+        payload.imageMimeType = imageSnapshot.mimeType;
+      }
+
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: query, history }),
+        headers,
+        body: JSON.stringify(payload),
       });
 
       if (!res.ok) {
@@ -96,6 +368,8 @@ export default function AIAssistant({ addToCart }) {
         sender: 'assistant',
         text: data.reply || 'Here is the information from our catalog.',
         suggestedProducts: data.suggestedProducts || [],
+        followUpSuggestions: data.followUpSuggestions || [],
+        isAuthorised: Boolean(data.isAuthorised),
         timestamp: new Date(),
       };
 
@@ -110,6 +384,7 @@ export default function AIAssistant({ addToCart }) {
           text: 'I am momentarily having trouble connecting to the catalog server. Please try again or search directly in the Products section.',
           timestamp: new Date(),
           suggestedProducts: [],
+          followUpSuggestions: [],
         },
       ]);
     } finally {
@@ -125,6 +400,10 @@ export default function AIAssistant({ addToCart }) {
   };
 
   const handleAddToCart = (product) => {
+    if (!isLoggedIn && openAuth) {
+      openAuth();
+      return;
+    }
     if (typeof addToCart === 'function') {
       const added = addToCart(product, 1);
       if (added === false) return;
@@ -136,50 +415,25 @@ export default function AIAssistant({ addToCart }) {
   };
 
   const resetChat = () => {
+    setAttachedImage(null);
+    setUploadError('');
     setMessages([
       {
         id: 'welcome-reset',
         sender: 'assistant',
-        text: 'Chat history cleared. How can I assist you with your medicine requirements today?',
+        text: t(
+          'aiAssistant.resetMessage',
+          'Chat history cleared. Ask me about any medicine, salt composition, wholesale scheme, or stock availability!'
+        ),
         timestamp: new Date(),
         suggestedProducts: [],
+        followUpSuggestions: [],
       },
     ]);
   };
 
-  // Basic markdown parser for bold, lists, and linebreaks
-  const formatText = (text) => {
-    if (!text) return '';
-    return text.split('\n').map((line, idx) => {
-      // Bold text replacement
-      const parts = line.split(/(\*\*.*?\*\*)/g);
-      const renderedParts = parts.map((part, pIdx) => {
-        if (part.startsWith('**') && part.endsWith('**')) {
-          return <strong key={pIdx} style={{ fontWeight: 600 }}>{part.slice(2, -2)}</strong>;
-        }
-        return part;
-      });
-
-      if (line.trim().startsWith('• ') || line.trim().startsWith('- ')) {
-        return (
-          <div key={idx} style={{ display: 'flex', gap: '6px', margin: '4px 0', alignItems: 'flex-start' }}>
-            <span style={{ color: '#1b75bc', fontWeight: 'bold' }}>•</span>
-            <span>{renderedParts}</span>
-          </div>
-        );
-      }
-
-      return (
-        <span key={idx} style={{ display: 'block', minHeight: line === '' ? '8px' : 'auto', margin: '2px 0' }}>
-          {renderedParts}
-        </span>
-      );
-    });
-  };
-
   return (
     <>
-      {/* Floating Smart AI Trigger Button */}
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
@@ -198,7 +452,6 @@ export default function AIAssistant({ addToCart }) {
         </button>
       )}
 
-      {/* Responsive Smart Styles for Floating Button & Modal Window */}
       <style>{`
         .ai-smart-trigger-btn {
           position: fixed;
@@ -286,7 +539,6 @@ export default function AIAssistant({ addToCart }) {
           padding: 0;
         }
 
-        /* Desktop Smart Hover Expansion: Smoothly slides open to reveal "Ask AI" */
         @media (hover: hover) and (min-width: 769px) {
           .ai-smart-trigger-btn:hover {
             padding-right: 15px;
@@ -331,13 +583,12 @@ export default function AIAssistant({ addToCart }) {
             left: max(10px, env(safe-area-inset-left, 10px)) !important;
             width: auto !important;
             max-width: none !important;
-            height: min(75vh, 75dvh) !important;
-            max-height: 560px !important;
+            height: min(78vh, 78dvh) !important;
+            max-height: 580px !important;
           }
         }
       `}</style>
 
-      {/* Main Chat Window */}
       {isOpen && (
         <div
           className="ai-chat-window"
@@ -345,13 +596,13 @@ export default function AIAssistant({ addToCart }) {
             position: 'fixed',
             bottom: '24px',
             right: '24px',
-            width: '390px',
+            width: '440px',
             maxWidth: 'calc(100vw - 32px)',
-            height: '580px',
-            maxHeight: 'calc(100vh - 100px)',
+            height: '620px',
+            maxHeight: 'calc(100vh - 96px)',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
-            boxShadow: '0 20px 50px rgba(12, 61, 108, 0.22), 0 0 0 1px rgba(12, 61, 108, 0.08)',
+            boxShadow: '0 20px 50px rgba(12, 61, 108, 0.24), 0 0 0 1px rgba(12, 61, 108, 0.08)',
             display: 'flex',
             flexDirection: 'column',
             zIndex: 10000,
@@ -365,14 +616,14 @@ export default function AIAssistant({ addToCart }) {
             style={{
               background: 'linear-gradient(135deg, #0c3d6c 0%, #164e63 100%)',
               color: '#ffffff',
-              padding: '14px 16px',
+              padding: '12px 16px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               boxShadow: '0 2px 10px rgba(0, 0, 0, 0.1)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
               <div
                 style={{
                   width: '36px',
@@ -383,12 +634,13 @@ export default function AIAssistant({ addToCart }) {
                   alignItems: 'center',
                   justifyContent: 'center',
                   border: '1px solid rgba(255, 255, 255, 0.2)',
+                  flexShrink: 0,
                 }}
               >
                 <Bot size={20} style={{ color: '#38bdf8' }} />
               </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px' }}>
                     {t('aiAssistant.title', 'Niyansh AI')}
                   </h3>
@@ -409,13 +661,13 @@ export default function AIAssistant({ addToCart }) {
                     {t('aiAssistant.online', 'Online')}
                   </span>
                 </div>
-                <p style={{ margin: 0, fontSize: '11px', color: '#cbd5e1' }}>
+                <p style={{ margin: 0, fontSize: '11px', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {t('aiAssistant.subtitle', 'Wholesale Medicine & Stock Assistant')}
                 </p>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               <button
                 onClick={resetChat}
                 title="Clear Chat"
@@ -429,7 +681,6 @@ export default function AIAssistant({ addToCart }) {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transition: 'background-color 0.2s',
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)')}
                 onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -450,7 +701,6 @@ export default function AIAssistant({ addToCart }) {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transition: 'background-color 0.2s',
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)')}
                 onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -460,150 +710,292 @@ export default function AIAssistant({ addToCart }) {
             </div>
           </div>
 
+          {/* Auth Mode Banner */}
+          <div
+            style={{
+              padding: '5px 14px',
+              backgroundColor: isLoggedIn ? '#ecfdf5' : '#f1f5f9',
+              borderBottom: '1px solid #e2e8f0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '10.5px',
+              color: isLoggedIn ? '#065f46' : '#475569',
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+              {isLoggedIn ? <ShieldCheck size={12} color="#059669" /> : <Lock size={11} color="#64748b" />}
+              {isLoggedIn
+                ? t('aiAssistant.wholesaleMode', 'Authorised Chemist Mode — Live PTR, Stock & Schemes Active')
+                : t('aiAssistant.publicMode', 'Catalog Mode — Login for Wholesale PTR & Batch Stock')}
+            </span>
+            {!isLoggedIn && openAuth && (
+              <button
+                type="button"
+                onClick={openAuth}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#0c3d6c',
+                  fontWeight: 700,
+                  fontSize: '10.5px',
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  padding: 0,
+                }}
+              >
+                {t('aiAssistant.loginBtn', 'Login')}
+              </button>
+            )}
+          </div>
+
           {/* Messages Container */}
           <div
             style={{
               flex: 1,
               overflowY: 'auto',
-              padding: '16px',
+              padding: '14px',
               backgroundColor: '#f8fafc',
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
             }}
           >
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: msg.sender === 'user' ? 'flex-end' : 'flex-start',
-                }}
-              >
+            {messages.map((msg, msgIdx) => {
+              const isLatestAssistant =
+                msg.sender === 'assistant' && msgIdx === messages.length - 1;
+
+              return (
                 <div
+                  key={msg.id}
                   style={{
-                    maxWidth: '85%',
-                    padding: '10px 14px',
-                    borderRadius: msg.sender === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                    backgroundColor: msg.sender === 'user' ? '#0c3d6c' : '#ffffff',
-                    color: msg.sender === 'user' ? '#ffffff' : '#1e293b',
-                    fontSize: '13px',
-                    lineHeight: '1.5',
-                    boxShadow: msg.sender === 'user' ? '0 2px 8px rgba(12, 61, 108, 0.2)' : '0 2px 6px rgba(0, 0, 0, 0.05)',
-                    border: msg.sender === 'user' ? 'none' : '1px solid #e2e8f0',
-                    wordBreak: 'break-word',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: msg.sender === 'user' ? 'flex-end' : 'flex-start',
                   }}
                 >
-                  {formatText(msg.text)}
-                </div>
-
-                {/* Suggested Products mini-cards inside Assistant message */}
-                {msg.suggestedProducts && msg.suggestedProducts.length > 0 && (
                   <div
                     style={{
-                      width: '100%',
-                      marginTop: '8px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
+                      maxWidth: msg.sender === 'user' ? '85%' : '94%',
+                      padding: '10px 13px',
+                      borderRadius: msg.sender === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
+                      backgroundColor: msg.sender === 'user' ? '#0c3d6c' : '#ffffff',
+                      color: msg.sender === 'user' ? '#ffffff' : '#1e293b',
+                      fontSize: '13px',
+                      lineHeight: '1.5',
+                      boxShadow: msg.sender === 'user' ? '0 2px 8px rgba(12, 61, 108, 0.2)' : '0 2px 6px rgba(0, 0, 0, 0.05)',
+                      border: msg.sender === 'user' ? 'none' : '1px solid #e2e8f0',
+                      wordBreak: 'break-word',
                     }}
                   >
-                    <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <Package size={12} />
-                      {t('aiAssistant.matchingProducts', 'Matching Catalog Products:')}
-                    </div>
-                    {msg.suggestedProducts.map((prod) => (
-                      <div
-                        key={prod._id || prod.name}
+                    {msg.imagePreview && (
+                      <img
+                        src={msg.imagePreview}
+                        alt="Uploaded medicine"
                         style={{
-                          backgroundColor: '#ffffff',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '10px',
-                          padding: '10px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                          maxWidth: '180px',
+                          maxHeight: '140px',
+                          borderRadius: '8px',
+                          marginBottom: '6px',
+                          display: 'block',
+                          objectFit: 'cover',
                         }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: '12px', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {prod.name}
+                      />
+                    )}
+                    <FormattedMessage text={msg.text} isUser={msg.sender === 'user'} />
+                  </div>
+
+                  {/* Suggested Products mini-cards */}
+                  {msg.suggestedProducts && msg.suggestedProducts.length > 0 && (
+                    <div
+                      style={{
+                        width: '100%',
+                        marginTop: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '7px',
+                      }}
+                    >
+                      <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <Package size={12} />
+                        {t('aiAssistant.matchingProducts', 'Matching Catalog Products:')}
+                      </div>
+                      {msg.suggestedProducts.map((prod) => (
+                        <div
+                          key={prod._id || prod.name}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '10px',
+                            padding: '10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700, fontSize: '12.5px', color: '#0f172a' }}>
+                                {prod.name}
+                              </span>
+                              {prod.scheme && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    fontSize: '10px',
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    backgroundColor: '#fef3c7',
+                                    color: '#b45309',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  <Tag size={10} />
+                                  {prod.scheme}
+                                </span>
+                              )}
+                            </div>
+
+                            {prod.composition && (
+                              <div
+                                style={{
+                                  fontSize: '11px',
+                                  color: '#0369a1',
+                                  marginTop: '2px',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                                title={prod.composition}
+                              >
+                                {prod.composition}
+                              </div>
+                            )}
+
+                            <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', gap: '5px', alignItems: 'center', marginTop: '2px', flexWrap: 'wrap' }}>
+                              <span>{prod.company || prod.brand}</span>
+                              <span>•</span>
+                              <span>{prod.form || 'Tablet'}</span>
+                              <span>•</span>
+                              <span>{prod.packing || 'Std'}</span>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '5px', flexWrap: 'wrap' }}>
+                              {prod.price > 0 ? (
+                                <span style={{ fontWeight: 700, fontSize: '12px', color: '#0c3d6c' }}>
+                                  PTR ₹{prod.price}
+                                  {prod.mrp > 0 ? (
+                                    <span style={{ fontWeight: 500, color: '#64748b', marginLeft: '5px', fontSize: '11px' }}>
+                                      (MRP ₹{prod.mrp})
+                                    </span>
+                                  ) : null}
+                                </span>
+                              ) : prod.mrp > 0 ? (
+                                <span style={{ fontWeight: 700, fontSize: '12px', color: '#0c3d6c' }}>
+                                  MRP ₹{prod.mrp}
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                                  {t('aiAssistant.priceOnEnquiry', 'Price on enquiry')}
+                                </span>
+                              )}
+
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  backgroundColor: prod.inStock ? '#dcfce7' : '#fee2e2',
+                                  color: prod.inStock ? '#15803d' : '#b91c1c',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {prod.inStock
+                                  ? `${t('products.inStock', 'In Stock')}${prod.stockQuantity ? ` (${prod.stockQuantity})` : ''}`
+                                  : t('products.outOfStock', 'Out of Stock')}
+                              </span>
+                            </div>
                           </div>
-                          <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-                            <span>{prod.brand || prod.company}</span>
-                            <span>•</span>
-                            <span>{prod.packing || prod.form || 'Item'}</span>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-                            <span style={{ fontWeight: 700, fontSize: '12px', color: '#0c3d6c' }}>
-                              ₹{prod.price || prod.mrp || 0}
-                            </span>
-                            <span
+
+                          {addToCart && (
+                            <button
+                              onClick={() => handleAddToCart(prod)}
+                              disabled={!prod.inStock}
                               style={{
-                                fontSize: '10px',
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: prod.inStock ? '#dcfce7' : '#fee2e2',
-                                color: prod.inStock ? '#15803d' : '#b91c1c',
+                                backgroundColor: addedItemIds[prod._id] ? '#15803d' : '#0c3d6c',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '6px 10px',
+                                fontSize: '11px',
                                 fontWeight: 600,
+                                cursor: prod.inStock ? 'pointer' : 'not-allowed',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                opacity: prod.inStock ? 1 : 0.55,
+                                transition: 'all 0.2s',
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              {prod.inStock ? t('products.inStock', 'In Stock') : t('products.outOfStock', 'Out of Stock')}
-                            </span>
-                          </div>
+                              {addedItemIds[prod._id] ? (
+                                <>
+                                  <Check size={12} />
+                                  {t('aiAssistant.added', 'Added')}
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingBag size={12} />
+                                  {t('aiAssistant.addCart', '+ Cart')}
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
+                      ))}
+                    </div>
+                  )}
 
-                        {addToCart && (
+                  {/* Dynamic Follow-Up Chips on latest assistant message */}
+                  {isLatestAssistant &&
+                    msg.followUpSuggestions &&
+                    msg.followUpSuggestions.length > 0 &&
+                    !isLoading && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '7px' }}>
+                        {msg.followUpSuggestions.map((fChip, fIdx) => (
                           <button
-                            onClick={() => handleAddToCart(prod)}
-                            disabled={!prod.inStock}
+                            key={fIdx}
+                            onClick={() => handleSendMessage(fChip)}
                             style={{
-                              backgroundColor: addedItemIds[prod._id] ? '#15803d' : '#0c3d6c',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '8px',
-                              padding: '6px 10px',
+                              backgroundColor: '#e0f2fe',
+                              border: '1px solid #bae6fd',
+                              borderRadius: '12px',
+                              padding: '4px 9px',
                               fontSize: '11px',
                               fontWeight: 600,
-                              cursor: prod.inStock ? 'pointer' : 'not-allowed',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              opacity: prod.inStock ? 1 : 0.6,
-                              transition: 'all 0.2s',
-                              whiteSpace: 'nowrap',
+                              color: '#0369a1',
+                              cursor: 'pointer',
                             }}
                           >
-                            {addedItemIds[prod._id] ? (
-                              <>
-                                <Check size={12} />
-                                {t('aiAssistant.added', 'Added')}
-                              </>
-                            ) : (
-                              <>
-                                <ShoppingBag size={12} />
-                                {t('aiAssistant.addCart', '+ Cart')}
-                              </>
-                            )}
+                            {fChip}
                           </button>
-                        )}
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    )}
 
-                <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px', padding: '0 4px' }}>
-                  {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </div>
-            ))}
+                  <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px', padding: '0 4px' }}>
+                    {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              );
+            })}
 
-            {/* Loading Indicator */}
             {isLoading && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 4px' }}>
                 <div
                   style={{
                     backgroundColor: '#ffffff',
@@ -617,7 +1009,9 @@ export default function AIAssistant({ addToCart }) {
                   }}
                 >
                   <Sparkles size={14} className="animate-spin" style={{ color: '#0c3d6c' }} />
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>{t('aiAssistant.consulting', 'Consulting pharma catalog...')}</span>
+                  <span style={{ fontSize: '12px', color: '#64748b' }}>
+                    {t('aiAssistant.consulting', 'Checking live Niyansh Pharma database...')}
+                  </span>
                 </div>
               </div>
             )}
@@ -678,14 +1072,83 @@ export default function AIAssistant({ addToCart }) {
               gap: '6px',
             }}
           >
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {uploadError && (
+              <div style={{ fontSize: '11px', color: '#b91c1c', padding: '0 2px' }}>
+                {uploadError}
+              </div>
+            )}
+
+            {attachedImage && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: '#f1f5f9',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                  padding: '4px 8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <img
+                    src={attachedImage.previewUrl}
+                    alt="Medicine preview"
+                    style={{ width: '30px', height: '30px', borderRadius: '6px', objectFit: 'cover' }}
+                  />
+                  <span style={{ fontSize: '11px', color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {attachedImage.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachedImage(null)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: '2px' }}
+                  title="Remove photo"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageSelect}
+                style={{ display: 'none' }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isLoading}
+                title={t('aiAssistant.uploadPhoto', 'Upload medicine photo')}
+                aria-label={t('aiAssistant.uploadPhoto', 'Upload medicine photo')}
+                style={{
+                  backgroundColor: '#f1f5f9',
+                  color: '#0c3d6c',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  width: '38px',
+                  height: '38px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: isLoading ? 'not-allowed' : 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <Camera size={17} />
+              </button>
+
               <input
                 ref={inputRef}
                 type="text"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={t('aiAssistant.inputPlaceholder', 'Ask about medicines, stock, compositions...')}
+                placeholder={t('aiAssistant.inputPlaceholder', 'Ask about medicines, salts, stock, 10+1 schemes...')}
                 disabled={isLoading}
                 style={{
                   flex: 1,
@@ -704,10 +1167,10 @@ export default function AIAssistant({ addToCart }) {
 
               <button
                 onClick={() => handleSendMessage()}
-                disabled={!inputMessage.trim() || isLoading}
+                disabled={(!inputMessage.trim() && !attachedImage) || isLoading}
                 aria-label="Send Message"
                 style={{
-                  backgroundColor: inputMessage.trim() && !isLoading ? '#0c3d6c' : '#cbd5e1',
+                  backgroundColor: (inputMessage.trim() || attachedImage) && !isLoading ? '#0c3d6c' : '#cbd5e1',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '10px',
@@ -716,7 +1179,7 @@ export default function AIAssistant({ addToCart }) {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: inputMessage.trim() && !isLoading ? 'pointer' : 'not-allowed',
+                  cursor: (inputMessage.trim() || attachedImage) && !isLoading ? 'pointer' : 'not-allowed',
                   transition: 'all 0.2s',
                   flexShrink: 0,
                 }}

@@ -1,112 +1,51 @@
 const express = require('express');
 const router = express.Router();
-const Product = require('../models/Product');
+const { optionalProtect } = require('../middleware/authMiddleware');
+const {
+  detectLanguage,
+  detectIntent,
+  searchCatalogAndContext,
+  buildSystemInstruction,
+  generateSmartFallbackReply,
+} = require('../utils/aiCatalogEngine');
 
-// Escape regex special characters
-const escapeRegex = (str) => {
-  if (!str) return '';
-  return str.toString().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-};
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const MAX_IMAGE_BASE64_LEN = 6 * 1024 * 1024; // ~4.5MB binary
 
-// Clean and extract potential product/salt keywords from natural user prompt
-const extractSearchKeywords = (text) => {
-  if (!text) return [];
-  const stopwords = new Set([
-    'what', 'is', 'the', 'price', 'of', 'do', 'you', 'have', 'in', 'stock',
-    'for', 'and', 'a', 'an', 'available', 'give', 'me', 'show', 'tell', 'about',
-    'please', 'how', 'much', 'cost', 'rate', 'bhav', 'che', 'nathi', 'karo',
-    'aapo', 'batavo', 'dava', 'medicine', 'tablet', 'syrup', 'capsule', 'injection',
-    'any', 'who', 'where', 'can', 'i', 'get', 'need', 'want', 'buy', 'order'
-  ]);
+function isUserAuthorisedForWholesale(user) {
+  if (!user || user.isActive === false) return false;
+  if (user.role === 'admin' || user.role === 'superadmin') return true;
+  return Boolean(user.isApproved === true || user.status === 'approved');
+}
 
-  const words = text
-    .toLowerCase()
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !stopwords.has(w));
-
-  return words;
-};
-
-// Fetch candidate products from MongoDB matching the user query
-const findRelevantProducts = async (queryText) => {
-  try {
-    const keywords = extractSearchKeywords(queryText);
-    const trimmed = queryText.trim();
-
-    const conditions = [];
-
-    // 1. Direct phrase match on name, brand, or composition
-    if (trimmed.length >= 2) {
-      const escaped = escapeRegex(trimmed);
-      conditions.push(
-        { name: { $regex: escaped, $options: 'i' } },
-        { brand: { $regex: escaped, $options: 'i' } },
-        { composition: { $regex: escaped, $options: 'i' } },
-        { category: { $regex: escaped, $options: 'i' } }
-      );
-    }
-
-    // 2. Keyword matches
-    keywords.forEach((kw) => {
-      const esc = escapeRegex(kw);
-      conditions.push(
-        { name: { $regex: esc, $options: 'i' } },
-        { brand: { $regex: esc, $options: 'i' } },
-        { composition: { $regex: esc, $options: 'i' } }
-      );
-    });
-
-    if (conditions.length === 0) {
-      // Fallback: return top 5 featured or active products
-      return await Product.find({ inStock: true })
-        .sort({ updatedAt: -1 })
-        .limit(5)
-        .select('name brand company category form packing composition price mrp inStock stockQuantity scheme imageUrl')
-        .lean();
-    }
-
-    const products = await Product.find({ $or: conditions })
-      .limit(8)
-      .select('name brand company category form packing composition price mrp inStock stockQuantity scheme imageUrl')
-      .lean();
-
-    return products;
-  } catch (err) {
-    console.error('AI Product search error:', err.message);
-    return [];
-  }
-};
-
-// Call Gemini API using native fetch
-const callGemini = async (prompt, systemInstruction) => {
+/**
+ * Call Google Gemini REST API with multi-turn contents and optional inline image.
+ */
+async function callGemini({ contents, systemInstruction, maxOutputTokens = 1200, temperature = 0.3 }) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  // Try gemini-2.5-flash first, fallback to gemini-1.5-flash
   const models = ['gemini-2.5-flash', 'gemini-1.5-flash'];
 
   for (const model of models) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       const payload = {
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: prompt }],
-          },
-        ],
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
-        },
+        contents,
         generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 600,
+          temperature,
+          maxOutputTokens,
         },
       };
 
+      if (systemInstruction) {
+        payload.systemInstruction = {
+          parts: [{ text: systemInstruction }],
+        };
+      }
+
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s timeout
+      const timeoutId = setTimeout(() => controller.abort(), 16000);
 
       const res = await fetch(url, {
         method: 'POST',
@@ -131,107 +70,168 @@ const callGemini = async (prompt, systemInstruction) => {
   }
 
   return null;
-};
+}
 
-// Intelligent Rule-Based Fallback when Gemini API is unconfigured or unavailable
-const generateFallbackReply = (query, products) => {
-  const qLower = query.toLowerCase();
+/**
+ * Extract brand/salt keywords from an uploaded medicine photo before DB lookup.
+ */
+async function extractMedicineTermsFromImage(imageBase64, imageMimeType) {
+  const visionReply = await callGemini({
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: 'Read this medicine package/strip/bottle image and return ONLY a short space-separated list of the brand name, generic salt names, strength (e.g. 650mg), and manufacturer visible on the label. Do not add explanation.',
+          },
+          {
+            inlineData: {
+              mimeType: imageMimeType,
+              data: imageBase64,
+            },
+          },
+        ],
+      },
+    ],
+    maxOutputTokens: 100,
+    temperature: 0.1,
+  });
 
-  if (products && products.length > 0) {
-    const list = products.slice(0, 3).map((p) => {
-      const stock = p.inStock ? 'In Stock' : 'Out of Stock';
-      const priceStr = p.price ? `₹${p.price}` : 'Price on enquiry';
-      return `• **${p.name}** (${p.brand || p.company}) - ${p.form || 'Medicine'} [${p.packing || 'Std'}]: ${priceStr} (${stock})`;
-    }).join('\n');
+  return visionReply ? visionReply.replace(/[\r\n]+/g, ' ').trim() : '';
+}
 
-    return `I found the following matching items in the **Niyansh Pharma** catalog:\n\n${list}\n\nYou can add them directly to your enquiry cart below! Need another brand, packing, or salt composition? Let me know.`;
-  }
-
-  if (qLower.includes('hello') || qLower.includes('hi') || qLower.includes('kem cho')) {
-    return `Hello! Welcome to **Niyansh Pharma AI Assistant**.\n\nI can help you search our medicine catalog, check wholesale availability, find alternative generic compositions (salts), and guide your bulk orders. What medicine or product are you looking for today?`;
-  }
-
-  if (qLower.includes('order') || qLower.includes('buy') || qLower.includes('enquiry')) {
-    return `To place an order or enquiry with Niyansh Pharma:\n1. Search for your required medicines.\n2. Add them to your **Enquiry Cart** with desired quantities.\n3. Submit your enquiry with your pharmacy/chemist license details, and our sales team will confirm your invoice and delivery!`;
-  }
-
-  return `I couldn't find an exact match for "${query}" in our instant catalog, but Niyansh Pharma distributes thousands of formulations across Gujarat. You can try searching by the salt name (e.g., Amoxicillin, Paracetamol) or contact our sales desk directly!`;
-};
-
-// @desc    Chat with AI Assistant (Medicine, Stock, Composition, Order assistance)
+// @desc    Chat with Niyansh AI Pharmaceutical Wholesale Assistant
 // @route   POST /api/ai/chat
-// @access  Public
-router.post('/chat', async (req, res) => {
+// @access  Public (Wholesale PTR, stock quantities & batch details unlocked for approved users)
+router.post('/chat', optionalProtect, async (req, res) => {
   try {
-    const { message, history = [] } = req.body;
+    const {
+      message = '',
+      history = [],
+      language = 'en',
+      imageBase64 = '',
+      imageMimeType = '',
+    } = req.body || {};
 
-    if (!message || typeof message !== 'string' || !message.trim()) {
-      return res.status(400).json({ success: false, message: 'Message is required' });
+    const cleanImageBase64 =
+      typeof imageBase64 === 'string'
+        ? imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim()
+        : '';
+    const cleanMime = (imageMimeType || 'image/jpeg').toLowerCase() === 'image/jpg'
+      ? 'image/jpeg'
+      : (imageMimeType || '').toLowerCase();
+
+    const hasImage = Boolean(cleanImageBase64);
+    if (hasImage) {
+      if (!ALLOWED_IMAGE_MIMES.has(cleanMime)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Unsupported image format. Please upload JPG, PNG, or WEBP.',
+        });
+      }
+      if (cleanImageBase64.length > MAX_IMAGE_BASE64_LEN) {
+        return res.status(400).json({
+          success: false,
+          message: 'Image size is too large. Please upload a photo under 4 MB.',
+        });
+      }
     }
 
-    const userQuery = message.trim();
+    const rawMessage = typeof message === 'string' ? message.trim() : '';
+    if (!rawMessage && !hasImage) {
+      return res.status(400).json({ success: false, message: 'Message or medicine image is required' });
+    }
 
-    // 1. Find matching catalog products from MongoDB
-    const candidateProducts = await findRelevantProducts(userQuery);
+    const userQuery = rawMessage || 'Identify this medicine photograph and check Niyansh Pharma catalog availability.';
+    const isAuthorised = isUserAuthorisedForWholesale(req.user);
+    const detectedLang = detectLanguage(userQuery, language);
+    const intent = detectIntent(userQuery);
+    const hasApiKey = Boolean(process.env.GEMINI_API_KEY);
 
-    // 2. Prepare Product Context Summary for AI
-    const productContext = candidateProducts.map((p) => ({
-      _id: p._id,
-      name: p.name,
-      brand: p.brand || p.company,
-      company: p.company,
-      category: p.category,
-      form: p.form,
-      packing: p.packing,
-      composition: p.composition,
-      price: p.price,
-      mrp: p.mrp,
-      inStock: p.inStock,
-      scheme: p.scheme,
-    }));
+    // 1. If an image was uploaded and Gemini is configured, extract visible label terms for live DB lookup
+    let effectiveSearchQuery = userQuery;
+    if (hasImage && hasApiKey) {
+      const extractedTerms = await extractMedicineTermsFromImage(cleanImageBase64, cleanMime);
+      if (extractedTerms) {
+        effectiveSearchQuery = `${rawMessage} ${extractedTerms}`.trim();
+      }
+    }
 
-    const catalogSnippet = productContext.length > 0
-      ? JSON.stringify(productContext, null, 2)
-      : 'No exact catalog matches found in instant search.';
+    // 2. Query live MongoDB Products, Companies, and Trade Scheme Bulletins
+    const catalogData = await searchCatalogAndContext({
+      query: effectiveSearchQuery,
+      history,
+      isAuthorised,
+    });
 
-    const systemInstruction = `You are "Niyansh AI", the official smart AI assistant for Niyansh Pharma — a leading wholesale pharmaceutical distributor in Gujarat, India.
-Your mission is to assist retail chemists, pharmacists, stockists, doctors, and hospitals.
-
-Your capabilities:
-1. Explain medicines, formulations (tablets, syrups, drops, injections, ointments), active compositions, and packings.
-2. Check product availability and wholesale pricing based STRICTLY on the catalog data provided below.
-3. If an item is out of stock or unavailable, suggest an alternative brand or product with the matching chemical composition/salt from the catalog if available.
-4. Guide users on wholesale ordering, schemes, and enquiries.
-
-Rules:
-- Speak courteously, clearly, and concisely.
-- You can communicate fluently in English, Gujarati, and Hindi. Respond in the primary language used by the user in their prompt.
-- Format responses nicely with bullet points and bold product names where helpful.
-- Do NOT provide clinical diagnoses or prescribe medicines directly to consumers. If asked for medical advice, advise consulting a registered medical practitioner.
-- Mention wholesale rates (₹) and stock status when relevant.
-
-Relevant Niyansh Pharma Catalog Items:
-${catalogSnippet}`;
-
-    const prompt = `User conversation history:\n${history.slice(-4).map(h => `${h.role}: ${h.text}`).join('\n')}\n\nUser Question: ${userQuery}`;
-
-    // 3. Attempt Gemini API Call
+    // 3. Build multi-turn Gemini contents + grounded system instruction
     let aiReply = null;
-    let hasApiKey = Boolean(process.env.GEMINI_API_KEY);
-
     if (hasApiKey) {
-      aiReply = await callGemini(prompt, systemInstruction);
+      const systemInstruction = buildSystemInstruction({
+        isAuthorised,
+        user: req.user,
+        catalogData,
+        hasImage,
+      });
+
+      const contents = [];
+      if (Array.isArray(history)) {
+        for (const turn of history.slice(-8)) {
+          if (!turn || !turn.text || typeof turn.text !== 'string') continue;
+          const role = turn.role === 'model' ? 'model' : 'user';
+          contents.push({
+            role,
+            parts: [{ text: turn.text.slice(0, 2000) }],
+          });
+        }
+      }
+
+      const currentParts = [{ text: userQuery }];
+      if (hasImage) {
+        currentParts.push({
+          inlineData: {
+            mimeType: cleanMime,
+            data: cleanImageBase64,
+          },
+        });
+      }
+
+      // Gemini requires alternating or valid user turn at the end
+      if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+        contents.pop();
+      }
+      contents.push({ role: 'user', parts: currentParts });
+
+      aiReply = await callGemini({
+        contents,
+        systemInstruction,
+        maxOutputTokens: 1200,
+        temperature: 0.3,
+      });
     }
 
-    // 4. Fallback if Gemini is not set or did not respond
+    // 4. Smart Catalog Fallback if Gemini is unconfigured or unavailable
+    const fallbackResult = generateSmartFallbackReply({
+      query: userQuery,
+      intent,
+      lang: detectedLang,
+      isAuthorised,
+      catalogData,
+      fuzzyNotes: catalogData.searchNotes,
+      hasImage,
+    });
+
     if (!aiReply) {
-      aiReply = generateFallbackReply(userQuery, candidateProducts);
+      aiReply = fallbackResult.reply;
     }
 
     return res.json({
       success: true,
       reply: aiReply,
-      suggestedProducts: candidateProducts.slice(0, 4),
+      suggestedProducts: catalogData.products.slice(0, 6),
+      followUpSuggestions: fallbackResult.followUpSuggestions,
+      isAuthorised,
+      detectedLanguage: detectedLang,
       hasApiKey,
     });
   } catch (error) {
@@ -241,6 +241,7 @@ ${catalogSnippet}`;
       message: 'Failed to process AI chat request',
       reply: 'Sorry, I encountered a temporary error while processing your request. Please try again in a moment.',
       suggestedProducts: [],
+      followUpSuggestions: [],
     });
   }
 });
@@ -249,11 +250,14 @@ ${catalogSnippet}`;
 // @route   GET /api/ai/status
 // @access  Public
 router.get('/status', (req, res) => {
+  const geminiEnabled = Boolean(process.env.GEMINI_API_KEY);
   res.json({
     active: true,
-    geminiEnabled: Boolean(process.env.GEMINI_API_KEY),
-    provider: process.env.GEMINI_API_KEY ? 'Google Gemini AI' : 'Catalog Smart Assistant',
+    geminiEnabled,
+    visionSupported: geminiEnabled,
+    provider: geminiEnabled ? 'Google Gemini AI + Live MongoDB Catalog' : 'Niyansh Live Catalog Engine',
     service: 'Niyansh Pharma AI Engine',
+    supportedLanguages: ['en', 'gu', 'hi'],
   });
 });
 

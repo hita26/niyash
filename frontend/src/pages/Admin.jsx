@@ -107,7 +107,7 @@ const FALLBACK_PRODUCTS = [
     packing: 'Vial with WFI',
     composition: 'Ceftriaxone Sodium Sterile IP 1000mg',
     form: 'Injection',
-    manufacturer: 'Niyansh Pharma Partner Units',
+    manufacturer: 'General Pharma Partner Units',
     imageUrl: 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=400&q=80',
     description: 'Third-generation cephalosporin antibiotic injection for hospital use.'
   }
@@ -3139,12 +3139,13 @@ _Helpline: +91 9316566894_`;
       setProdStockQuantity(product.stockQuantity !== undefined ? String(product.stockQuantity) : (product.inStock ? '100' : '0'));
       setProdInStock(product.inStock !== undefined ? product.inStock : true);
       setProdFeatured(Boolean(product.featured));
-      setProdIsOurProduct(Boolean(product.isOurProduct));
+      const mfgValue = product.manufacturer || product.company || 'Daxia Healthcare Pvt. Ltd.';
+      setProdIsOurProduct(Boolean(product.isOurProduct) && /niyansh/i.test(mfgValue));
       setProdIsActive(product.isActive !== false);
       setProdPacking(product.packing || '');
       setProdComposition(product.composition || '');
       setProdForm(product.form || 'Tablet');
-      setProdManufacturer(product.manufacturer || 'Daxia Healthcare Pvt. Ltd.');
+      setProdManufacturer(mfgValue);
       setProdRackId(product.rackId || '');
       setProdBatchNumber(product.batchNumber || product.batchNo || '');
       setProdHsnCode(product.hsnCode || '3004');
@@ -4013,21 +4014,30 @@ _Helpline: +91 9316566894_`;
   };
 
   const handleToggleOurProduct = async (product) => {
-    const newOurProduct = !product.isOurProduct;
+    const isNiyanshMfg = /niyansh/i.test(product.manufacturer || '');
+    if (!isNiyanshMfg) {
+      showToast('Only products manufactured by Niyansh Pharma can be added to Our Products.', 'error');
+      return;
+    }
+    if (product.isOurProduct) {
+      showToast('Medicines manufactured by Niyansh Pharma are automatically kept in Our Products. Change Manufacturer to remove it.', 'info');
+      return;
+    }
     try {
       const res = await fetch(`/api/products/${product._id}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ isOurProduct: newOurProduct })
+        body: JSON.stringify({ isOurProduct: true })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showToast(err.message || 'Failed to update Our Product status', 'error');
+        showToast(data.message || 'Failed to update Our Product status', 'error');
         return;
       }
-      setProducts(prev => prev.map(p => p._id === product._id ? { ...p, isOurProduct: newOurProduct } : p));
-      broadcastLiveEvent(SYNC_EVENTS.PRODUCT_UPDATED, { id: product._id, isOurProduct: newOurProduct });
-      showToast(`Product ${newOurProduct ? 'marked as Our Product' : 'removed from Our Products'}`);
+      const updatedProd = data.product || { ...product, isOurProduct: true };
+      setProducts(prev => prev.map(p => p._id === product._id ? { ...p, ...updatedProd } : p));
+      broadcastLiveEvent(SYNC_EVENTS.PRODUCT_UPDATED, { id: product._id, isOurProduct: updatedProd.isOurProduct });
+      showToast('Product synced to Our Products (Niyansh Pharma Mfg)');
     } catch (err) {
       showToast(`Network error updating Our Product: ${err.message}`, 'error');
     }
@@ -4211,7 +4221,7 @@ _Helpline: +91 9316566894_`;
           'Effective relief of fever, mild to moderate body pain and headache.',
           'YES',
           'NO',
-          'YES',
+          /niyansh/i.test(sampleCompany1) ? 'YES' : 'NO',
           'YES',
           ...(customFieldDefs || []).map(() => '')
         ],
@@ -4400,8 +4410,7 @@ _Helpline: +91 9316566894_`;
           const featuredVal = getVal('Featured Showcase (YES/NO)', 'Featured').toUpperCase();
           const featured = featuredVal === 'YES' || featuredVal === 'TRUE';
 
-          const ourProductVal = getVal('Our Product Exclusive (YES/NO)', 'Our Product').toUpperCase();
-          const isOurProduct = ourProductVal === 'YES' || ourProductVal === 'TRUE';
+          const isOurProduct = /niyansh/i.test(manufacturer || '');
 
           const liveVal = getVal('Live on Website (YES/NO)', 'Live on Public Website', 'Live').toUpperCase();
           const isActive = liveVal === 'NO' || liveVal === 'FALSE' ? false : true;
@@ -4540,6 +4549,7 @@ _Helpline: +91 9316566894_`;
         return {
           ...r,
           ...updatedRow,
+          isOurProduct: /niyansh/i.test(updatedRow.manufacturer || ''),
           hasError,
           errorMessage: hasError ? 'Product Name is required' : ''
         };
@@ -4616,7 +4626,7 @@ _Helpline: +91 9316566894_`;
               description: rowObj.description || '',
               inStock: true,
               featured: false,
-              isOurProduct: false,
+              isOurProduct: /niyansh/i.test(rowObj.manufacturer || ''),
               isActive: true
             });
           }
@@ -5073,7 +5083,7 @@ _Helpline: +91 9316566894_`;
       let matchesCat = productCategoryFilter === 'All';
       if (!matchesCat) {
         if (productCategoryFilter === 'Our Products') {
-          matchesCat = Boolean(p.isOurProduct);
+          matchesCat = Boolean(p.isOurProduct) && /niyansh/i.test(p.manufacturer || '');
         } else if (productCategoryFilter === 'Generic Medicines') {
           matchesCat = !p.category || !p.category.match(/surgical|otc|ayurved/i);
         } else if (productCategoryFilter === 'Surgical Supplies') {
@@ -7298,7 +7308,7 @@ _Helpline: +91 9316566894_`;
                         All Products ({productStats.totalProducts || products.length})
                       </button>
                       <button onClick={() => { setProductCategoryFilter('Our Products'); setProductPage(1); }} className={`btn btn-sm ${productCategoryFilter === 'Our Products' ? 'btn-primary' : 'btn-outline'}`} style={{ padding: '5px 12px', fontSize: '0.78rem', borderRadius: '20px', borderColor: '#10b981', color: productCategoryFilter === 'Our Products' ? '#fff' : '#047857' }}>
-                        Our Products ({products.filter(p => p.isOurProduct).length})
+                        Our Products ({products.filter(p => p.isOurProduct && /niyansh/i.test(p.manufacturer || '')).length})
                       </button>
                       <button onClick={() => { setProductCategoryFilter('Generic Medicines'); setProductPage(1); }} className={`btn btn-sm ${productCategoryFilter === 'Generic Medicines' ? 'btn-primary' : 'btn-outline'}`} style={{ padding: '5px 12px', fontSize: '0.78rem', borderRadius: '20px' }}>
                         Generic Formulations
@@ -7567,7 +7577,7 @@ _Helpline: +91 9316566894_`;
                                                 <Star size={10} fill="#b45309" /> Featured
                                               </span>
                                             )}
-                                            {p.isOurProduct && (
+                                            {p.isOurProduct && /niyansh/i.test(p.manufacturer || '') && (
                                               <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '0.68rem', fontWeight: '700', padding: '1px 6px', borderRadius: '4px' }}>
                                                 ★ Our Brand
                                               </span>
@@ -7883,12 +7893,14 @@ _Helpline: +91 9316566894_`;
                                     type="button"
                                     onClick={() => handleToggleOurProduct(p)}
                                     style={{
-                                      border: '1px solid #bbf7d0', backgroundColor: p.isOurProduct ? '#dcfce7' : '#ffffff',
+                                      border: '1px solid #bbf7d0',
+                                      backgroundColor: (p.isOurProduct && /niyansh/i.test(p.manufacturer || '')) ? '#dcfce7' : '#ffffff',
                                       padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center',
-                                      fontSize: '0.74rem', fontWeight: '700', color: p.isOurProduct ? '#15803d' : '#64748b'
+                                      fontSize: '0.74rem', fontWeight: '700',
+                                      color: (p.isOurProduct && /niyansh/i.test(p.manufacturer || '')) ? '#15803d' : '#64748b'
                                     }}
                                   >
-                                    {p.isOurProduct ? '★ Our' : '+ Our'}
+                                    {(p.isOurProduct && /niyansh/i.test(p.manufacturer || '')) ? '★ Our' : '+ Our'}
                                   </button>
                                 </div>
 
@@ -12581,12 +12593,25 @@ _Helpline: +91 9316566894_`;
                     <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontSize: '0.88rem', fontWeight: '600', gap: '8px' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: prodIsOurProduct ? '#059669' : '#94a3b8', flexShrink: 0 }}></span>
-                        Our Product (Exclusive Showcase Page)
+                        <span>Our Product <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: '500' }}>(Niyansh Pharma Mfg Only)</span></span>
                       </span>
                       <input 
                         type="checkbox"
                         checked={prodIsOurProduct}
-                        onChange={(e) => setProdIsOurProduct(e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const isNiyanshMfg = /niyansh/i.test(prodManufacturer || '');
+                          if (checked && !isNiyanshMfg) {
+                            showToast('Only products manufactured by Niyansh Pharma can be added to Our Products.', 'error');
+                            return;
+                          }
+                          if (!checked && isNiyanshMfg) {
+                            showToast('Medicines manufactured by Niyansh Pharma are automatically kept in Our Products.', 'info');
+                            setProdIsOurProduct(true);
+                            return;
+                          }
+                          setProdIsOurProduct(checked);
+                        }}
                         style={{ accentColor: '#059669', width: '18px', height: '18px', flexShrink: 0 }}
                       />
                     </label>
@@ -12754,6 +12779,7 @@ _Helpline: +91 9316566894_`;
                         onChange={(val) => {
                           setProdCompany(val);
                           setProdManufacturer(val);
+                          setProdIsOurProduct(/niyansh/i.test(val || ''));
                         }}
                         options={availableCompanyOptions}
                       />
@@ -12934,7 +12960,11 @@ _Helpline: +91 9316566894_`;
                       type="text"
                       required={productFieldRequirements.manufacturer}
                       placeholder="E.g., Daxia Healthcare Pvt. Ltd." 
-                      value={prodManufacturer} onChange={(e) => setProdManufacturer(e.target.value)}
+                      value={prodManufacturer} onChange={(e) => {
+                        const val = e.target.value;
+                        setProdManufacturer(val);
+                        setProdIsOurProduct(/niyansh/i.test(val || ''));
+                      }}
                       style={{ padding: '9px 13px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '0.9rem', width: '100%', boxSizing: 'border-box' }}
                     />
                   </div>

@@ -13,7 +13,7 @@ const jwt = require('jsonwebtoken');
 const cloudinary = require('../config/cloudinary');
 const { protect, adminOnly, superAdminOnly, checkPermission } = require('../middleware/authMiddleware');
 const { logAuditEvent } = require('../utils/auditLogger');
-const { sanitizeProduct, cleanStringField } = require('../utils/productSanitizer');
+const { sanitizeProduct, cleanStringField, isNiyanshManufacturer } = require('../utils/productSanitizer');
 
 // Upload directory setup (used for local fallback & cleanup of legacy /uploads files)
 const uploadDir = process.env.VERCEL ? path.join('/tmp', 'uploads') : path.join(__dirname, '../uploads');
@@ -283,7 +283,7 @@ router.get('/stats', async (req, res) => {
       Product.countDocuments(),
       Product.countDocuments({ isActive: { $ne: false } }),
       Product.countDocuments({ $or: [{ inStock: false }, { stockQuantity: { $lte: 0 } }] }),
-      Product.countDocuments({ isOurProduct: true }),
+      Product.countDocuments({ isOurProduct: true, manufacturer: { $regex: /niyansh/i } }),
       Product.countDocuments({ featured: true })
     ]);
     res.json({
@@ -495,9 +495,10 @@ router.get('/', async (req, res) => {
       query.featured = true;
     }
 
-    // Our Products filter
+    // Our Products filter - strictly Niyansh Pharma manufactured products only
     if (isOurProduct === 'true' || isOurProduct === true) {
       query.isOurProduct = true;
+      query.manufacturer = { $regex: /niyansh/i };
     }
 
     // Search filter across text fields
@@ -586,7 +587,7 @@ router.get('/', async (req, res) => {
 
     let findQuery = Product.find(query).sort(sortOptions).skip(skip).limit(limitNum);
     if (req.query.fields === 'catalog') {
-      findQuery = findQuery.select('name brand company category subCategory sku price mrp stockQuantity inStock packing composition form rackId batchNumber hsnCode purchaseGst salesGst expiryDate scheme qualitySpecs unitsPerBox minReorderQty imageUrl images featured isOurProduct isActive');
+      findQuery = findQuery.select('name brand company category subCategory sku price mrp stockQuantity inStock packing composition form manufacturer rackId batchNumber hsnCode purchaseGst salesGst expiryDate scheme qualitySpecs unitsPerBox minReorderQty imageUrl images featured isOurProduct isActive');
     }
 
     const [total, rawProducts, activeCount, outOfStockCount, featuredCount] = await Promise.all([
@@ -764,6 +765,7 @@ router.post('/sync-batch', protect, superAdminOnly, async (req, res) => {
           const prodData = { ...p };
           const prodId = prodData._id;
           delete prodData._id;
+          prodData.isOurProduct = isNiyanshManufacturer(prodData.manufacturer);
           return {
             updateOne: {
               filter: prodId ? { _id: prodId } : { name: p.name, company: p.company },
@@ -849,7 +851,7 @@ router.all('/sync-catalog', protect, adminOnly, checkPermission('canBulkImport')
       const bulkOps = chunk.map(p => ({
         updateOne: {
           filter: { sku: p.sku },
-          update: { $set: p },
+          update: { $set: { ...p, isOurProduct: isNiyanshManufacturer(p.manufacturer) } },
           upsert: true
         }
       }));
@@ -1004,6 +1006,14 @@ router.post('/', protect, adminOnly, checkPermission('canManageProducts'), async
     const computedStock = finalStock;
     const computedInStock = inStock !== undefined ? Boolean(inStock) : computedStock > 0;
 
+    const resolvedManufacturer = (manufacturer && manufacturer.trim()) || (company && company.trim()) || 'Daxia Healthcare Pvt. Ltd.';
+    if (isOurProduct === true && !isNiyanshManufacturer(resolvedManufacturer)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only products manufactured by Niyansh Pharma can be added to Our Products.'
+      });
+    }
+
     const product = new Product({
       name: finalName,
       brand: (brand && brand.trim()) || finalName || 'Daxia Healthcare',
@@ -1018,12 +1028,12 @@ router.post('/', protect, adminOnly, checkPermission('canManageProducts'), async
       packing: (packing && packing.trim()) || '',
       composition: (composition && composition.trim()) || '',
       form: (form && form.trim()) || 'Tablet',
-      manufacturer: (manufacturer && manufacturer.trim()) || 'Daxia Healthcare Pvt. Ltd.',
+      manufacturer: resolvedManufacturer,
       imageUrl: mainImage,
       images: imagesArr,
       description: (description && description.trim()) || '',
       featured: Boolean(featured),
-      isOurProduct: Boolean(isOurProduct),
+      isOurProduct: isNiyanshManufacturer(resolvedManufacturer),
       isActive: isActive !== undefined ? Boolean(isActive) : true,
       qualitySpecs: (qualitySpecs && qualitySpecs.trim()) || 'WHO-GMP Certified',
       gstRate: !isNaN(parseFloat(salesGst)) ? parseFloat(salesGst) : (!isNaN(parseFloat(gstRate)) ? parseFloat(gstRate) : 12),
@@ -1147,6 +1157,16 @@ router.put('/:id', protect, adminOnly, checkPermission('canManageProducts'), asy
       req.body.gstRate = parseFloat(req.body.gstRate);
       if (req.body.salesGst === undefined) req.body.salesGst = parseFloat(req.body.gstRate);
     }
+
+    const effectiveManufacturer = req.body.manufacturer !== undefined ? req.body.manufacturer : product.manufacturer;
+    const isNiyanshMfg = isNiyanshManufacturer(effectiveManufacturer);
+    if (req.body.isOurProduct === true && !isNiyanshMfg) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only products manufactured by Niyansh Pharma can be added to Our Products.'
+      });
+    }
+    req.body.isOurProduct = isNiyanshMfg;
 
     Object.assign(product, req.body);
     const updatedProduct = await product.save();
@@ -1394,7 +1414,7 @@ router.post('/bulk', protect, adminOnly, checkPermission('canBulkImport'), async
         description: cleanField(p.description, `${p._trimmedName} pharmaceutical formulation by ${assignedCompany}.`),
         customFields: Array.isArray(p.customFields) ? p.customFields : [],
         featured: Boolean(p.featured),
-        isOurProduct: Boolean(p.isOurProduct),
+        isOurProduct: isNiyanshManufacturer(cleanField(p.manufacturer, assignedCompany)),
         isActive: p.isActive !== undefined ? Boolean(p.isActive) : true
       };
 

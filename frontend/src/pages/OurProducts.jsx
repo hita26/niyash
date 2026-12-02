@@ -38,43 +38,28 @@ export default function OurProducts({ addToCart, searchTerm, setSearchTerm }) {
     'Suspension'
   ];
 
-  // Fetch only products flagged with isOurProduct=true (or fallback to DAXIA flagship)
+  // Fetch strictly products manufactured by Niyansh Pharma flagged with isOurProduct=true
   const fetchOurProducts = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/products?isOurProduct=true&limit=250', {
+      const res = await fetch('/api/products?isOurProduct=true&limit=1000', {
         headers: isSilent ? { 'x-silent-request': 'true' } : {}
       });
       if (res.ok) {
         const data = await res.json();
         const items = data.products || data || [];
-        if (items.length > 0) {
-          setProducts(items);
-          setLoading(false);
-          return;
-        }
-      }
-
-      // Check if any products exist that match our brand
-      const fallbackRes = await fetch('/api/products?limit=250', {
-        headers: isSilent ? { 'x-silent-request': 'true' } : {}
-      });
-      if (fallbackRes.ok) {
-        const fbData = await fallbackRes.json();
-        const allItems = fbData.products || fbData || [];
-        const filtered = allItems.filter(p => 
-          p.isOurProduct === true || 
-          (p.company && p.company.toUpperCase().includes('DAXIA')) ||
-          (p.brand && p.brand.toUpperCase().includes('DAXIA'))
+        const niyanshOnly = items.filter(
+          (p) => p.isOurProduct === true && p.manufacturer && /niyansh/i.test(p.manufacturer)
         );
-        setProducts(filtered);
+        setProducts(niyanshOnly);
       } else {
         setProducts([]);
       }
     } catch (err) {
       console.warn('OurProducts load error:', err);
       setError(err.message || 'Unable to load products');
+      setProducts([]);
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -168,8 +153,10 @@ export default function OurProducts({ addToCart, searchTerm, setSearchTerm }) {
             </h1>
             <p style={{ fontSize: '0.88rem', color: 'var(--text-medium)', margin: 0, maxWidth: '640px' }}>
               {language === 'gu'
-                ? 'નિયાંશ ફાર્મા દ્વારા સીધા વિતરણ કરવામાં આવતી વિશેષ અને ગુણવત્તાયુક્ત ફાર્માસ્યુટિકલ પ્રોડક્ટ્સ.'
-                : 'Directly distributed proprietary formulations with authentic WHO-GMP quality and fast dispatch across Gujarat.'}
+                ? 'નિયાંશ ફાર્મા દ્વારા ઉત્પાદિત (મેન્યુફેક્ચરિંગ) વિશેષ અને ગુણવત્તાયુક્ત ફાર્માસ્યુટિકલ પ્રોડક્ટ્સ.'
+                : language === 'hi'
+                ? 'नियांश फार्मा द्वारा निर्मित विशेष और गुणवत्तापूर्ण फार्मास्युटिकल उत्पाद।'
+                : 'Proprietary formulations manufactured by Niyansh Pharma with authentic WHO-GMP quality and fast dispatch across Gujarat.'}
             </p>
           </div>
 

@@ -457,18 +457,23 @@ const initDefaults = async () => {
           }
         }
 
-        // Initialize isOurProduct for DAXIA flagship products if none currently flagged
+        // Enforce Our Products strictly for Niyansh Pharma manufactured products only
         try {
-          const ourProdCount = await Product.countDocuments({ isOurProduct: true });
-          if (ourProdCount === 0) {
-            const updated = await Product.updateMany(
-              { $or: [{ company: /DAXIA/i }, { brand: /DAXIA/i }, { manufacturer: /DAXIA/i }] },
+          const [removedNonNiyansh, syncedNiyansh] = await Promise.all([
+            Product.updateMany(
+              { isOurProduct: true, manufacturer: { $not: /niyansh/i } },
+              { $set: { isOurProduct: false } }
+            ),
+            Product.updateMany(
+              { manufacturer: /niyansh/i, isOurProduct: { $ne: true } },
               { $set: { isOurProduct: true } }
-            );
-            console.log(`✅ Initialized ${updated.modifiedCount} flagship products with isOurProduct=true`);
+            ),
+          ]);
+          if (removedNonNiyansh.modifiedCount > 0 || syncedNiyansh.modifiedCount > 0) {
+            console.log(`✅ Our Products synced: removed ${removedNonNiyansh.modifiedCount} non-Niyansh items, marked ${syncedNiyansh.modifiedCount} Niyansh Pharma items`);
           }
         } catch (ourErr) {
-          console.warn('Flagship product flag notice:', ourErr.message);
+          console.warn('Our Products sync notice:', ourErr.message);
         }
       } catch (catErr) {
         console.warn('Catalog check notice:', catErr.message);

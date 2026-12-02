@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isNiyanshManufacturer } = require('../utils/productSanitizer');
 
 const productSchema = new mongoose.Schema(
   {
@@ -185,6 +186,8 @@ productSchema.pre('save', function (next) {
   if (this.stockQuantity !== undefined && this.stockQuantity <= 0) {
     this.inStock = false;
   }
+  // Only products manufactured by Niyansh Pharma belong in Our Products
+  this.isOurProduct = isNiyanshManufacturer(this.manufacturer);
   if (typeof next === 'function') next();
 });
 

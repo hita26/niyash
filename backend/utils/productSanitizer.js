@@ -16,6 +16,11 @@ function roundCurrency(value) {
   return Math.round(value * 100) / 100;
 }
 
+function isNiyanshManufacturer(manufacturer) {
+  if (!manufacturer || typeof manufacturer !== 'string') return false;
+  return /niyansh/i.test(manufacturer.trim());
+}
+
 function sanitizeProduct(product, options = {}) {
   if (!product || typeof product !== 'object') return product;
   const { preserveRawPrice = false } = options;
@@ -50,5 +55,6 @@ function sanitizeProduct(product, options = {}) {
 
 module.exports = {
   cleanStringField,
+  isNiyanshManufacturer,
   sanitizeProduct,
 };

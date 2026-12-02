@@ -120,8 +120,10 @@ function isPharmaDomainQuery(query, history = []) {
  */
 function detectIntent(query) {
   const q = (query || '').toLowerCase();
+  const trimmed = q.trim();
 
-  const isGreeting = /^(hi|hello|hey|namaste|namaskar|kem cho|good morning|good afternoon|good evening)[\s!?.]*$/i.test(q.trim());
+  const isGreeting = /^(h+i+|h+y+|h+e+l+o+|hey+|yo|sup|namaste|namaskar|kem\s*ch+o|su\s*chale|kaise\s*ho|kya\s*haal\s*(hai)?|good\s*(morning|afternoon|evening|night)|(?:hi|hey|hello)\s+there)[\s!?.]*$/i.test(trimmed);
+  const isSmallTalk = /^(how\s+are\s+you|who\s+are\s+you|what\s+(?:are|can)\s+you\s+do|help|thanks|thank\s+you|thx|ok|okay|fine|good|great|nice|cool|bye|goodbye|alvida|dhanyavad|abhar|aabhar)[\s!?.]*$/i.test(trimmed);
   const isMedicalAdvice = /\b(diagnos|prescribe|prescription for|what dose|how many mg|can i take|should i take|side effect|cure for|treatment for|fever medicine for|headache medicine for|substitute for patient|replace doctor)\b/i.test(q);
   const isSchemeQuery = /\b(scheme|schemes|offer|offers|bonus|discount|free|10\+1|15\+2|deal|trade offer)\b|સ્કીમ|ઓફર|स्कीम|ऑफर/i.test(q);
   const isCompanyQuery = /\b(compan|manufacturer|manufacture|who makes|made by|division|catalogue|catalog)\b|કંપની|कंपनी/i.test(q);
@@ -134,6 +136,7 @@ function detectIntent(query) {
 
   return {
     isGreeting,
+    isSmallTalk,
     isMedicalAdvice,
     isSchemeQuery,
     isCompanyQuery,
@@ -780,6 +783,13 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
+  if (intent.isSmallTalk) {
+    return {
+      reply: tr.smallTalk(query),
+      followUpSuggestions: tr.defaultChips,
+    };
+  }
+
   // Non-pharma general query when Gemini API key is not configured on the server
   if (!isPharma && !hasImage) {
     const mathAnswer = trySafeMathExpression(query);
@@ -1024,6 +1034,7 @@ function getLocalizedTemplates(lang) {
       imageNeedsVision: 'ફોટો દ્વારા દવા ઓળખવા માટે AI Vision API સક્રિય હોવું જરૂરી છે. કૃપા કરીને દવાનું બ્રાન્ડ નામ અથવા સોલ્ટ કમ્પોઝિશન ટાઇપ કરો.',
       medicalSafety: 'હું ફાર્માસ્યુટિકલ સહાયક છું, ડૉક્ટર નથી. હું રોગનું નિદાન કરી શકતો નથી કે દવા/ડોઝ લખી શકતો નથી. તબીબી સલાહ માટે કૃપા કરીને લાયકાત ધરાવતા ડૉક્ટર અથવા ફાર્માસિસ્ટનો સંપર્ક કરો.',
       greeting: (s) => `નમસ્તે! હું **નિયાંશ AI** છું. તમે મને સામાન્ય જ્ઞાન, કોડિંગ, બિઝનેસ અથવા નિયાંશ ફાર્માના **${s.totalProducts}** લાઇવ મેડિસિન પ્રોડક્ટ્સ, સ્ટોક અને સ્કીમ્સ વિશે કંઈ પણ પૂછી શકો છો.`,
+      smallTalk: (q) => /^(thanks|thank|dhanyavad|abhar|aabhar)/i.test(q.trim()) ? 'તમારો આભાર! બીજી કોઈ મદદ જોઈએ તો પૂછો.' : 'હું મજામાં છું અને મદદ કરવા તૈયાર છું! તમે મને કોઈપણ સામાન્ય પ્રશ્ન, કોડિંગ, બિઝનેસ અથવા દવાઓ/સ્ટોક વિશે પૂછી શકો છો.',
       orderGuide: `નિયાંશ ફાર્મા પર હોલસેલ ઓર્ડર કરવા માટે:\n1. જરૂરી દવાઓ શોધીને **Enquiry Cart** માં ઉમેરો.\n2. જથ્થો પસંદ કરીને કેમિસ્ટ/ડ્રગ લાયસન્સ વિગતો સાથે સબમિટ કરો.\n3. અમારી ટીમ બિલ અને ડિસ્પેચ કન્ફર્મ કરશે.`,
       notFound: (q, s) => `"${q}" માટે અમારા લાઇવ કૅટેલોગમાં ચોક્કસ મેળ ખાતી દવા મળી નથી. કૃપા કરીને સોલ્ટનું નામ (જેમ કે Paracetamol, Pantoprazole) અથવા કંપનીનું નામ લખીને પ્રયાસ કરો, અથવા ${NIYANSH_CONTACT.phone} પર સંપર્ક કરો. (હાલ ${s.inStockProducts} પ્રોડક્ટ્સ સ્ટોકમાં છે.)`,
       defaultChips: ['પેરાસિટામોલ 650 દવાઓ શોધો', 'ચાલુ ટ્રેડ સ્કીમ્સ જુઓ', 'કંપની મુજબ દવાઓ શોધો'],
@@ -1048,6 +1059,7 @@ function getLocalizedTemplates(lang) {
       imageNeedsVision: 'फ़ोटो से दवा पहचानने के लिए AI Vision API सक्रिय होना आवश्यक है। कृपया दवा का ब्रांड नाम या सॉल्ट लिखें।',
       medicalSafety: 'मैं एक AI और फार्मास्युटिकल सहायक हूँ, डॉक्टर नहीं। मैं किसी बीमारी का निदान नहीं कर सकता और न ही दवा या खुराक की सलाह दे सकता हूँ। चिकित्सकीय सलाह के लिए कृपया योग्य डॉक्टर या फार्मासिस्ट से संपर्क करें।',
       greeting: (s) => `नमस्ते! मैं **नियांश AI** हूँ। आप मुझसे सामान्य ज्ञान, प्रोग्रामिंग, व्यवसाय या नियांश फार्मा के **${s.totalProducts}** लाइव दवा उत्पादों, स्टॉक और स्कीमों के बारे में कुछ भी पूछ सकते हैं।`,
+      smallTalk: (q) => /^(thanks|thank|dhanyavad|abhar|aabhar)/i.test(q.trim()) ? 'आपका स्वागत है! कोई भी और मदद चाहिए तो बताएं।' : 'मैं बिल्कुल ठीक हूँ और मदद के लिए तैयार हूँ! आप मुझसे कोई भी सामान्य प्रश्न, कोडिंग, व्यवसाय या दवाओं/स्टॉक के बारे में पूछ सकते हैं।',
       orderGuide: `नियांश फार्मा पर थोक ऑर्डर देने के लिए:\n1. आवश्यक दवाएं खोजकर **Enquiry Cart** में जोड़ें।\n2. मात्रा चुनें और अपने केमिस्ट/ड्रग लाइसेंस विवरण के साथ सबमिट करें।\n3. हमारी सेल्स टीम इनवॉइस और डिस्पैच की पुष्टि करेगी।`,
       notFound: (q, s) => `"${q}" के लिए हमारे लाइव कैटलॉग में सटीक मिलान नहीं मिला। कृपया सॉल्ट नाम (जैसे Paracetamol, Pantoprazole) या कंपनी का नाम लिखें, या ${NIYANSH_CONTACT.phone} पर संपर्क करें।`,
       defaultChips: ['पैरासिटामोल 650 दवाएं खोजें', 'मौजूदा ट्रेड स्कीम्स देखें', 'कंपनी के अनुसार दवाएं खोजें'],
@@ -1071,6 +1083,16 @@ function getLocalizedTemplates(lang) {
     imageNeedsVision: 'Medicine photo identification requires `GEMINI_API_KEY` (AI Vision) on the server. Please type the brand name or salt composition, and I will check the live Niyansh Pharma database right away.',
     medicalSafety: 'I am an AI assistant, not a doctor. I cannot diagnose conditions, prescribe medicines, recommend dosage instructions, or approve clinical substitutions. Please consult a qualified doctor or registered pharmacist for clinical decisions.',
     greeting: (s) => `Hello! I'm **Niyansh AI**. Ask me anything—from general knowledge, coding, and business questions to live **Niyansh Pharma** medicine search (${s.totalProducts} products across ${s.totalCompanies} companies), stock, and 10+1 schemes.`,
+    smallTalk: (q) => {
+      const lower = (q || '').toLowerCase();
+      if (/thank|thx/.test(lower)) return "You're welcome! Let me know anytime you need help.";
+      if (/bye|goodbye/.test(lower)) return 'Goodbye! Feel free to reach out anytime you need assistance.';
+      if (/how are you/.test(lower)) return "I'm doing great and ready to help! What would you like to work on or look up today?";
+      if (/who are you|what (?:are|can) you do|help/.test(lower)) {
+        return "I'm **Niyansh AI**, an intelligent AI assistant developed by Niyansh Pharma. You can ask me general questions (coding, business, writing, academics, math) or search Niyansh Pharma's live medicine catalog, salt compositions, stock availability, and 10+1 trade schemes.";
+      }
+      return "Got it! What would you like to explore or ask next?";
+    },
     orderGuide: `To place a wholesale order with **Niyansh Pharma**:\n1. Search for your required medicines and add them to your **Enquiry Cart**.\n2. Confirm quantities and submit with your GSTIN / Drug License details.\n3. Our Rajkot dispatch desk will confirm invoice pricing and express delivery.`,
     notFound: (q, s) => `I could not find an exact match for "${q}" in the connected Niyansh Pharma live inventory (${s.inStockProducts} items currently in stock). Try searching by salt composition (e.g., Paracetamol, Pantoprazole), manufacturer name, or contact our wholesale desk at ${NIYANSH_CONTACT.phone}.`,
     defaultChips: ['Find Paracetamol 650 formulations', 'View current trade schemes', 'Search by salt composition'],

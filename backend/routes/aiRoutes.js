@@ -54,7 +54,7 @@ async function callGemini({
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return { text: null, usedWebSearch: false };
 
-  const models = ['gemini-2.5-flash', 'gemini-1.5-flash'];
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
   const searchAttempts = enableWebSearch ? [true, false] : [false];
 
   for (const useSearch of searchAttempts) {
@@ -234,12 +234,19 @@ router.post('/chat', optionalProtect, async (req, res) => {
       const contents = [];
       if (Array.isArray(history)) {
         for (const turn of history.slice(-16)) {
-          if (!turn || !turn.text || typeof turn.text !== 'string') continue;
+          if (!turn || !turn.text || typeof turn.text !== 'string' || !turn.text.trim()) continue;
           const role = turn.role === 'model' ? 'model' : 'user';
-          contents.push({
-            role,
-            parts: [{ text: turn.text.slice(0, 4000) }],
-          });
+          // Gemini requires the conversation to begin with a 'user' turn
+          if (contents.length === 0 && role === 'model') continue;
+          const last = contents[contents.length - 1];
+          if (last && last.role === role) {
+            last.parts[0].text = `${last.parts[0].text}\n${turn.text.slice(0, 2000)}`.trim();
+          } else {
+            contents.push({
+              role,
+              parts: [{ text: turn.text.slice(0, 4000) }],
+            });
+          }
         }
       }
 
@@ -254,9 +261,11 @@ router.post('/chat', optionalProtect, async (req, res) => {
       }
 
       if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
-        contents.pop();
+        const prevText = contents[contents.length - 1].parts[0]?.text || '';
+        contents[contents.length - 1].parts = [{ text: `${prevText}\n${userQuery}`.trim() }, ...currentParts.slice(1)];
+      } else {
+        contents.push({ role: 'user', parts: currentParts });
       }
-      contents.push({ role: 'user', parts: currentParts });
 
       const geminiResult = await callGemini({
         contents,

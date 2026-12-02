@@ -617,6 +617,47 @@ export default function AIAssistant({ addToCart }) {
           }
         }
 
+        .ai-chat-window .ai-header-title {
+          color: #ffffff !important;
+          font-size: 15px !important;
+          line-height: 1.25 !important;
+        }
+
+        .ai-chat-window .ai-header-subtitle {
+          color: #cbd5e1 !important;
+          font-size: 11px !important;
+          line-height: 1.3 !important;
+        }
+
+        .ai-chat-window .ai-assistant-bubble,
+        .ai-chat-window .ai-assistant-bubble p,
+        .ai-chat-window .ai-assistant-bubble strong,
+        .ai-chat-window .ai-assistant-bubble b {
+          color: #1e293b !important;
+        }
+
+        .ai-chat-window .ai-assistant-bubble table thead th,
+        .ai-chat-window .ai-assistant-bubble table thead th * {
+          color: #ffffff !important;
+        }
+
+        .ai-chat-window .ai-assistant-bubble pre,
+        .ai-chat-window .ai-assistant-bubble pre code {
+          color: #e2e8f0 !important;
+        }
+
+        .ai-chat-window .ai-user-bubble,
+        .ai-chat-window .ai-user-bubble p,
+        .ai-chat-window .ai-user-bubble strong,
+        .ai-chat-window .ai-user-bubble b {
+          color: #ffffff !important;
+        }
+
+        .ai-chat-window .ai-chat-input,
+        .ai-chat-window .ai-chat-input::placeholder {
+          text-transform: none !important;
+        }
+
         @media (max-width: 768px) {
           .ai-smart-trigger-btn {
             width: 46px !important;
@@ -703,7 +744,10 @@ export default function AIAssistant({ addToCart }) {
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px' }}>
+                  <h3
+                    className="ai-header-title"
+                    style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px', color: '#ffffff' }}
+                  >
                     {t('aiAssistant.title', 'Niyansh AI')}
                   </h3>
                   <span
@@ -723,7 +767,10 @@ export default function AIAssistant({ addToCart }) {
                     {t('aiAssistant.online', 'Online')}
                   </span>
                 </div>
-                <p style={{ margin: 0, fontSize: '11px', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <p
+                  className="ai-header-subtitle"
+                  style={{ margin: 0, fontSize: '11px', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
                   {t('aiAssistant.subtitle', 'Wholesale Medicine & Stock Assistant')}
                 </p>
               </div>
@@ -858,6 +905,7 @@ export default function AIAssistant({ addToCart }) {
                   }}
                 >
                   <div
+                    className={msg.sender === 'user' ? 'ai-user-bubble' : 'ai-assistant-bubble'}
                     style={{
                       maxWidth: msg.sender === 'user' ? '85%' : '94%',
                       padding: '10px 13px',
@@ -1228,6 +1276,8 @@ export default function AIAssistant({ addToCart }) {
               <input
                 ref={inputRef}
                 type="text"
+                className="no-uppercase ai-chat-input"
+                data-no-uppercase="true"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -1237,6 +1287,7 @@ export default function AIAssistant({ addToCart }) {
                   flex: 1,
                   padding: '10px 12px',
                   fontSize: '13px',
+                  textTransform: 'none',
                   border: '1px solid #cbd5e1',
                   borderRadius: '10px',
                   outline: 'none',

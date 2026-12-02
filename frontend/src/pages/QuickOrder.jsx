@@ -2627,7 +2627,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
               </div>
 
               {/* Order Item Count Metrics */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '16px' }}>
+              <div className="np-quickorder-metrics" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '16px' }}>
                 <div style={{ backgroundColor: 'var(--bg-surface-alt)', padding: '8px 10px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border-light)' }}>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-light)', fontWeight: '600' }}>{t('quickOrder.selected', 'Selected')}</div>
                   <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--primary-blue)' }}>{commercialBilling.totalSelectedItems}</div>
@@ -2828,7 +2828,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                   <FileSpreadsheet size={15} /> {t('quickOrder.downloadExcel', 'Download CSV / Excel')}
                 </button>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="np-responsive-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {/* 3. Print Invoice */}
                   <button
                     onClick={handlePrintInvoice}
@@ -3161,7 +3161,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                   <Send size={16} /> Confirm & Send WhatsApp Order
                 </button>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="np-responsive-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <button
                     onClick={() => {
                       handleExportCSV();
@@ -3329,7 +3329,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                 <Send size={16} /> Re-Open WhatsApp Order Dispatch
               </a>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div className="np-responsive-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <button
                   onClick={handleExportCSV}
                   style={{

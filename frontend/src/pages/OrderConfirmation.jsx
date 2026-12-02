@@ -245,7 +245,7 @@ export default function OrderConfirmation() {
             <div style={{ fontSize: '0.82rem', fontWeight: '800', color: 'var(--text-medium)', textTransform: 'uppercase', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Truck size={15} color="var(--primary-blue)" /> Live Order Dispatch Status
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+            <div className="np-order-steps-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
               {ORDER_STEPS.map((step, idx) => {
                 const completed = idx <= (currentStepIdx >= 0 ? currentStepIdx : 0);
                 return (

@@ -7,6 +7,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import PharmaMoleculesCanvas from '../components/PharmaMoleculesCanvas';
 import AnimatedCounter from '../components/AnimatedCounter';
+import HeroSlider from '../components/HeroSlider';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { useLiveSync, SYNC_EVENTS } from '../utils/liveSync';
 
@@ -20,6 +21,30 @@ function Home({ addToCart }) {
 
   // Dynamic Banners & Home Content Settings
   const [heroBgImage, setHeroBgImage] = useState('https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=1600&q=80');
+  const [heroSlides, setHeroSlides] = useState([
+    {
+      id: 'default-slide-1',
+      image: '/banners/hero-banner-2.jpg',
+      badge: 'WHO-GMP CERTIFIED SUPPLY',
+      title: 'Genuine Formulations & Critical Care',
+      subtitle: 'Direct wholesale distribution across Rajkot & Gujarat with verified batch compliance.',
+      ctaText: 'Browse Catalog',
+      ctaLink: '/products',
+      fitMode: 'fit',
+      enabled: true
+    },
+    {
+      id: 'default-slide-2',
+      image: '/banners/hero-banner-3.jpg',
+      badge: 'HIGH-MARGIN B2B SCHEMES',
+      title: '10+1 & 15+2 Chemist Bonus Deals',
+      subtitle: 'Order fast at direct PTR rates with same-day cold-chain dispatch.',
+      ctaText: 'Open Quick Order',
+      ctaLink: '/quick-order',
+      fitMode: 'fit',
+      enabled: true
+    }
+  ]);
   const [brandsList, setBrandsList] = useState([
     'Abbott', 'Alkem', 'Aristo', 'Biochem', 'Cipla', 'Daxia Healthcare', 'Dr. Morepen',
     'Glenmark', 'Healing Pharma', 'Intas', 'Ipca', 'Leeford Healthcare',
@@ -57,12 +82,15 @@ function Home({ addToCart }) {
   ]);
 
   const fetchBrandsAndStats = useCallback(() => {
-    // 1. Fetch dynamic banners
+    // 1. Fetch dynamic banners & admin-configured Hero Slider slides
     fetch('/api/settings/banners')
       .then(res => res.json())
       .then(data => {
         if (data.success && data.banners?.homeHeroImage) {
           setHeroBgImage(data.banners.homeHeroImage);
+        }
+        if (data.success && Array.isArray(data.banners?.heroSlides)) {
+          setHeroSlides(data.banners.heroSlides);
         }
       })
       .catch(err => console.warn('Could not load banner settings:', err));
@@ -388,6 +416,9 @@ function Home({ addToCart }) {
           </div>
         </div>
       </section>
+
+      {/* Admin-Managed Adaptive Crop-Free Hero Slider */}
+      <HeroSlider slides={heroSlides} />
 
       {/* Shop By Category Section */}
       <section className="section" style={{ backgroundColor: 'var(--bg-surface)' }}>

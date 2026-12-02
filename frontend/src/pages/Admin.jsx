@@ -17,6 +17,7 @@ import { broadcastLiveEvent, SYNC_EVENTS } from '../utils/liveSync';
 import { useLanguage } from '../context/LanguageContext';
 import SkeletonLoader from '../components/SkeletonLoader';
 import AdminChemistApprovals from '../components/AdminChemistApprovals';
+import AdminHeroSliderManager from '../components/AdminHeroSliderManager';
 import ErrorBoundary from '../components/ErrorBoundary';
 import WatermarkedImage, { markUrlAsWatermarked } from '../components/WatermarkedImage';
 import { applyNiyanshWatermark } from '../utils/watermark';
@@ -5435,6 +5436,7 @@ _Helpline: +91 9316566894_`;
       icon: ShoppingBag,
       items: [
         { id: 'products', label: 'Products Catalog', icon: ShoppingBag },
+        { id: 'hero-slider', label: 'Hero Slider', icon: ImageIcon },
         { id: 'news', label: 'News & Schemes', icon: Flame },
         { id: 'sync', label: 'ERP Sync & Logs', icon: Zap, onClick: () => { setActiveTab('sync'); fetchSyncStatus(); } }
       ]
@@ -5770,6 +5772,9 @@ _Helpline: +91 9316566894_`;
               )}
               <button onClick={() => setActiveTab('products')} className={`admin-tab-chip ${activeTab === 'products' ? 'active' : ''}`}>
                 <ShoppingBag size={14} /> {t('admin.tabProducts', 'Products')} ({productStats.totalProducts || products.length})
+              </button>
+              <button onClick={() => setActiveTab('hero-slider')} className={`admin-tab-chip ${activeTab === 'hero-slider' ? 'active' : ''}`}>
+                <ImageIcon size={14} /> Hero Slider
               </button>
               <button onClick={() => setActiveTab('news')} className={`admin-tab-chip ${activeTab === 'news' ? 'active' : ''}`}>
                 <Flame size={14} /> {t('admin.tabBulletins', 'Schemes')} ({news.length})
@@ -8713,7 +8718,7 @@ _Helpline: +91 9316566894_`;
                       </div>
 
                       {/* 2. Direct Calling Numbers */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                      <div className="np-responsive-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                           <label htmlFor="phone-primary" style={{ fontSize: '0.88rem', fontWeight: '600', color: 'var(--text-dark)' }}>
                             Direct Calling - Line 1 (Primary) <span style={{ color: '#ef4444', fontWeight: 'bold' }}>*</span>
@@ -8973,6 +8978,10 @@ _Helpline: +91 9316566894_`;
                     </div>
                   </div>
                 </div>
+              )}
+
+              {activeTab === 'hero-slider' && (
+                <AdminHeroSliderManager token={token} showToast={showToast} />
               )}
 
               {/* ==========================================
@@ -12346,7 +12355,7 @@ _Helpline: +91 9316566894_`;
                             ✕ Close
                           </button>
                         </div>
-                        <div style={{
+                        <div className="np-admin-thumb-grid" style={{
                           display: 'grid',
                           gridTemplateColumns: 'repeat(4, 1fr)',
                           gap: '8px',
@@ -12708,7 +12717,7 @@ _Helpline: +91 9316566894_`;
                   </div>
 
                   {/* Row 1: Product Name / Brand Name & SKU */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: '12px', width: '100%', boxSizing: 'border-box' }}>
+                  <div className="np-admin-split-2-1" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: '12px', width: '100%', boxSizing: 'border-box' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                         <label htmlFor="modal-name" style={{ fontSize: '0.88rem', fontWeight: '600', color: 'var(--text-dark)', display: 'flex', alignItems: 'center', gap: '4px' }}>

@@ -28,7 +28,7 @@ export default defineConfig({
           'vendor-core': ['react', 'react-dom', 'react-router-dom'],
           'vendor-icons': ['lucide-react'],
           'vendor-xlsx': ['xlsx'],
-          'vendor-ui': ['sonner', 'cmdk', 'framer-motion', '@formkit/auto-animate/react'],
+          'vendor-ui': ['sonner', 'cmdk', 'framer-motion', '@formkit/auto-animate/react', 'embla-carousel-react', 'embla-carousel-autoplay'],
           'vendor-charts': ['recharts'],
         },
       },

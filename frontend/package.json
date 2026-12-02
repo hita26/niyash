@@ -11,6 +11,8 @@
   "dependencies": {
     "@formkit/auto-animate": "^0.8.4",
     "cmdk": "^1.1.1",
+    "embla-carousel-autoplay": "^8.6.0",
+    "embla-carousel-react": "^8.6.0",
     "framer-motion": "^11.18.2",
     "lucide-react": "^0.344.0",
     "qrcode": "^1.5.4",

@@ -295,7 +295,7 @@ export default function Cart({ cartItems = [], updateQuantity, removeFromCart, c
                 </button>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="np-responsive-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <button
                   type="button"
                   onClick={handleWhatsAppCart}

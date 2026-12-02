@@ -504,7 +504,7 @@ function Header({
         
         {/* Main Workstation Header Bar - STRICT SINGLE LINE ENTERPRISE B2B BAR */}
         <div style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', padding: '10px 16px' }}>
-          <div className="container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'nowrap', minHeight: '62px' }}>
+          <div className="container np-b2b-header-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'nowrap', minHeight: '62px' }}>
             
             {/* Top Row on Mobile: Logo (Left) + Cart, Theme, Hamburger (Right) */}
             <div className="hide-desktop" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
@@ -581,7 +581,7 @@ function Header({
             </div>
 
             {/* Center: Fast Wholesale Medicine Search (Flexible Single-Line Width) */}
-            <div ref={searchContainerRef} className="search-wrapper hide-mobile" style={{ position: 'relative', flex: '1 1 auto', minWidth: '160px', maxWidth: '440px', margin: '0 8px' }}>
+            <div ref={searchContainerRef} className="search-wrapper hide-mobile np-b2b-search-wrap" style={{ position: 'relative', flex: '1 1 auto', minWidth: '160px', maxWidth: '440px', margin: '0 8px' }}>
               <form 
                 onSubmit={handleSearchSubmit} 
                 style={{ 
@@ -779,13 +779,14 @@ function Header({
             </div>
 
             {/* Right: Operational Controls & Store Profile on Desktop (SINGLE ROW, NO WRAP) */}
-            <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <div className="hide-mobile np-b2b-right-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
               
               {/* Language Selector */}
               <LanguageSelector />
 
               {/* Credit Line Status Badge */}
               <div 
+                className="np-b2b-credit-pill"
                 style={{
                   height: '38px',
                   boxSizing: 'border-box',
@@ -981,6 +982,7 @@ function Header({
               {/* Exit to Public Website Pill */}
               <Link
                 to="/"
+                className="np-b2b-public-btn"
                 style={{
                   height: '38px',
                   boxSizing: 'border-box',

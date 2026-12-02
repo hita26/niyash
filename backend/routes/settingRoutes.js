@@ -28,10 +28,54 @@ const DEFAULT_PAYMENT_SETTINGS = {
   paymentNotes: 'Please mention your Chemist / Pharmacy Name & Order ID in UPI or NEFT transaction remarks.'
 };
 
+const DEFAULT_HERO_SLIDES = [
+  {
+    id: 'default-slide-1',
+    image: '/banners/hero-banner-2.jpg',
+    badge: 'WHO-GMP CERTIFIED SUPPLY',
+    title: 'Genuine Formulations & Critical Care',
+    subtitle: 'Direct wholesale distribution across Rajkot & Gujarat with verified batch compliance.',
+    ctaText: 'Browse Catalog',
+    ctaLink: '/products',
+    fitMode: 'fit',
+    enabled: true
+  },
+  {
+    id: 'default-slide-2',
+    image: '/banners/hero-banner-3.jpg',
+    badge: 'HIGH-MARGIN B2B SCHEMES',
+    title: '10+1 & 15+2 Chemist Bonus Deals',
+    subtitle: 'Order fast at direct PTR rates with same-day cold-chain dispatch.',
+    ctaText: 'Open Quick Order',
+    ctaLink: '/quick-order',
+    fitMode: 'fit',
+    enabled: true
+  }
+];
+
 const DEFAULT_BANNER_SETTINGS = {
   homeHeroImage: 'https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=1600&q=80',
   aboutHeroImage: 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1600&q=80',
-  quickOrderBannerImage: ''
+  quickOrderBannerImage: '',
+  heroSlides: DEFAULT_HERO_SLIDES
+};
+
+const sanitizeHeroSlides = (slides) => {
+  if (!Array.isArray(slides)) return DEFAULT_HERO_SLIDES;
+  return slides
+    .filter((s) => s && typeof s === 'object' && typeof s.image === 'string' && s.image.trim().length > 0)
+    .slice(0, 20)
+    .map((s, idx) => ({
+      id: String(s.id || `slide-${Date.now()}-${idx}`),
+      image: s.image.trim(),
+      badge: typeof s.badge === 'string' ? s.badge.trim().slice(0, 80) : '',
+      title: typeof s.title === 'string' ? s.title.trim().slice(0, 140) : '',
+      subtitle: typeof s.subtitle === 'string' ? s.subtitle.trim().slice(0, 280) : '',
+      ctaText: typeof s.ctaText === 'string' ? s.ctaText.trim().slice(0, 50) : '',
+      ctaLink: typeof s.ctaLink === 'string' && s.ctaLink.trim() ? s.ctaLink.trim().slice(0, 200) : '/products',
+      fitMode: s.fitMode === 'cover' ? 'cover' : 'fit',
+      enabled: s.enabled !== false
+    }));
 };
 
 const DEFAULT_NEW_LAUNCH_SETTINGS = {
@@ -229,17 +273,23 @@ router.put('/payment', protect, adminOnly, async (req, res) => {
 // 3. BANNER & MEDIA ASSETS SETTINGS
 // ==========================================
 router.get('/banners', async (req, res) => {
+  const buildBannersResponse = (raw = {}) => ({
+    ...DEFAULT_BANNER_SETTINGS,
+    ...raw,
+    heroSlides: Array.isArray(raw?.heroSlides) ? raw.heroSlides : DEFAULT_HERO_SLIDES
+  });
+
   try {
     const setting = await SiteSetting.findOne({ key: 'banners' });
     if (setting && setting.value) {
-      return res.json({ success: true, banners: { ...DEFAULT_BANNER_SETTINGS, ...setting.value } });
+      return res.json({ success: true, banners: buildBannersResponse(setting.value) });
     }
     const local = readLocalSettings();
-    return res.json({ success: true, banners: { ...DEFAULT_BANNER_SETTINGS, ...(local?.banners || {}) } });
+    return res.json({ success: true, banners: buildBannersResponse(local?.banners) });
   } catch (err) {
     console.warn('DB error fetching banner settings, using fallback:', err.message);
     const local = readLocalSettings();
-    return res.json({ success: true, banners: { ...DEFAULT_BANNER_SETTINGS, ...(local?.banners || {}) } });
+    return res.json({ success: true, banners: buildBannersResponse(local?.banners) });
   }
 });
 
@@ -250,10 +300,22 @@ router.put('/banners', protect, adminOnly, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid payload' });
     }
 
+    let existingBanners = {};
+    try {
+      const existingSetting = await SiteSetting.findOne({ key: 'banners' });
+      if (existingSetting && existingSetting.value) existingBanners = existingSetting.value;
+    } catch (_) {
+      const local = readLocalSettings();
+      existingBanners = local?.banners || {};
+    }
+
     const updatedBanners = {
-      homeHeroImage: payload.homeHeroImage || DEFAULT_BANNER_SETTINGS.homeHeroImage,
-      aboutHeroImage: payload.aboutHeroImage || DEFAULT_BANNER_SETTINGS.aboutHeroImage,
-      quickOrderBannerImage: payload.quickOrderBannerImage || ''
+      homeHeroImage: payload.homeHeroImage || existingBanners.homeHeroImage || DEFAULT_BANNER_SETTINGS.homeHeroImage,
+      aboutHeroImage: payload.aboutHeroImage || existingBanners.aboutHeroImage || DEFAULT_BANNER_SETTINGS.aboutHeroImage,
+      quickOrderBannerImage: payload.quickOrderBannerImage !== undefined ? payload.quickOrderBannerImage : (existingBanners.quickOrderBannerImage || ''),
+      heroSlides: Array.isArray(payload.heroSlides)
+        ? sanitizeHeroSlides(payload.heroSlides)
+        : (Array.isArray(existingBanners.heroSlides) ? existingBanners.heroSlides : DEFAULT_HERO_SLIDES)
     };
 
     try {

@@ -7,6 +7,8 @@ const {
   detectIntent,
   searchCatalogAndContext,
   buildSystemInstruction,
+  trySafeMathExpression,
+  lookupPublicKnowledge,
   generateSmartFallbackReply,
 } = require('../utils/aiCatalogEngine');
 
@@ -292,7 +294,23 @@ router.post('/chat', optionalProtect, async (req, res) => {
     });
 
     if (!aiReply) {
-      aiReply = fallbackResult.reply;
+      if (
+        !isPharma &&
+        !hasImage &&
+        !intent.isGreeting &&
+        !intent.isSmallTalk &&
+        !intent.isMedicalAdvice &&
+        !trySafeMathExpression(userQuery)
+      ) {
+        const wiki = await lookupPublicKnowledge(userQuery, detectedLang);
+        if (wiki && wiki.extract) {
+          aiReply = `**${wiki.title}**\n\n${wiki.extract}\n\n**Source:** ${wiki.url}`;
+          usedWebSearch = true;
+        }
+      }
+      if (!aiReply) {
+        aiReply = fallbackResult.reply;
+      }
     }
 
     return res.json({

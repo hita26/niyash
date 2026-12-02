@@ -82,8 +82,11 @@ function isPharmaDomainQuery(query, history = []) {
 
   if (pharmaSignal.test(q)) return true;
 
-  // Explicit math expressions or general-domain signals should NOT trigger catalog search
-  if (/\d+\s*[+\-*/%=]\s*\d+/.test(q) && !/\b(10\+1|15\+2|20\+2|5\+1)\b/.test(q)) {
+  // Explicit math / percentage expressions or general-domain signals should NOT trigger catalog search
+  if (
+    (/\d+\s*[+\-*/%=]\s*\d+/.test(q) || /\d+\s*%\s*of\s*\d+/i.test(q)) &&
+    !/\b(10\+1|15\+2|20\+2|5\+1)\b/.test(q)
+  ) {
     return false;
   }
 
@@ -731,10 +734,50 @@ ${bulletins.length > 0 ? JSON.stringify(bulletins.map((b) => ({ title: b.title, 
 }
 
 /**
- * Safely evaluate simple arithmetic expressions like "1250 * 0.12" or "150 + 18" without eval.
+ * Safely evaluate arithmetic, percentage, GST, and MRP/PTR margin queries without eval.
  */
 function trySafeMathExpression(query) {
-  const cleaned = (query || '')
+  const q = (query || '').trim();
+
+  // Pattern 1: "18% of 1200" or "what is 15% of 500"
+  const pctOfMatch = q.match(/(?:what is|calculate|calc|find)?\s*(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)/i);
+  if (pctOfMatch) {
+    const pct = parseFloat(pctOfMatch[1]);
+    const base = parseFloat(pctOfMatch[2]);
+    if (Number.isFinite(pct) && Number.isFinite(base)) {
+      const val = Math.round(((pct / 100) * base) * 10000) / 10000;
+      return `${pct}% of ${base} = **${val}**`;
+    }
+  }
+
+  // Pattern 2: "1200 + 18%" or "1200 - 10%"
+  const addPctMatch = q.match(/(?:what is|calculate|calc)?\s*(\d+(?:\.\d+)?)\s*([+\-])\s*(\d+(?:\.\d+)?)\s*%/i);
+  if (addPctMatch) {
+    const base = parseFloat(addPctMatch[1]);
+    const op = addPctMatch[2];
+    const pct = parseFloat(addPctMatch[3]);
+    if (Number.isFinite(base) && Number.isFinite(pct)) {
+      const delta = (base * pct) / 100;
+      const total = Math.round((op === '+' ? base + delta : base - delta) * 10000) / 10000;
+      return `${base} ${op} ${pct}% (${Math.round(delta * 100) / 100}) = **${total}**`;
+    }
+  }
+
+  // Pattern 3: Pharma margin ("mrp 100 ptr 70 margin")
+  const marginMatch = q.match(/mrp\s*[:=]?\s*(\d+(?:\.\d+)?).*?ptr\s*[:=]?\s*(\d+(?:\.\d+)?)/i)
+    || q.match(/ptr\s*[:=]?\s*(\d+(?:\.\d+)?).*?mrp\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
+  if (marginMatch && /margin|profit/i.test(q)) {
+    const firstIsMrp = /mrp/i.test(q.slice(0, q.toLowerCase().indexOf('ptr')));
+    const mrp = parseFloat(firstIsMrp ? marginMatch[1] : marginMatch[2]);
+    const ptr = parseFloat(firstIsMrp ? marginMatch[2] : marginMatch[1]);
+    if (mrp > 0 && Number.isFinite(ptr)) {
+      const diff = Math.round((mrp - ptr) * 100) / 100;
+      const pctOnMrp = Math.round(((mrp - ptr) / mrp) * 10000) / 100;
+      return `• **MRP:** ₹${mrp}\n• **PTR:** ₹${ptr}\n• **Retail Margin:** ₹${diff} (**${pctOnMrp}%** on MRP)`;
+    }
+  }
+
+  const cleaned = q
     .replace(/^(what is|calculate|calc|solve)\s+/i, '')
     .replace(/[?=]/g, '')
     .trim();
@@ -744,7 +787,6 @@ function trySafeMathExpression(query) {
   const tokens = cleaned.match(/\d+(?:\.\d+)?|[+\-*/%]/g);
   if (!tokens || tokens.length < 3) return null;
 
-  // Handle * / % first, then + -
   const stack = [parseFloat(tokens[0])];
   for (let i = 1; i < tokens.length; i += 2) {
     const op = tokens[i];
@@ -761,6 +803,68 @@ function trySafeMathExpression(query) {
   const result = stack.reduce((acc, v) => acc + v, 0);
   if (!Number.isFinite(result)) return null;
   return `${cleaned} = **${Math.round(result * 10000) / 10000}**`;
+}
+
+/**
+ * Clean general-knowledge topic extraction for Wikipedia lookup when AI LLM is offline.
+ */
+function extractKnowledgeTopic(query) {
+  return (query || '')
+    .replace(/^(what is|what are|who is|who was|explain|tell me about|define|how does|meaning of|describe)\s+/i, '')
+    .replace(/\b(in simple words|in english|in gujarati|in hindi|briefly|please)\b/gi, '')
+    .replace(/[?!.]+$/g, '')
+    .trim();
+}
+
+/**
+ * Fetch concise factual summary from Wikipedia public API when LLM key is unconfigured.
+ */
+async function lookupPublicKnowledge(query, lang = 'en') {
+  const topic = extractKnowledgeTopic(query);
+  if (!topic || topic.length < 2 || topic.length > 100) return null;
+
+  const wikiHost = lang === 'gu' ? 'gu.wikipedia.org' : lang === 'hi' ? 'hi.wikipedia.org' : 'en.wikipedia.org';
+
+  const fetchSummary = async (host, searchTerm) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const searchUrl = `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=1&format=json&origin=*`;
+      const searchRes = await fetch(searchUrl, {
+        headers: { 'User-Agent': 'NiyanshPharmaAI/1.0 (info@niyanshpharma.com)' },
+        signal: controller.signal,
+      });
+      if (!searchRes.ok) return null;
+      const searchJson = await searchRes.json();
+      const topTitle = searchJson?.query?.search?.[0]?.title;
+      if (!topTitle) return null;
+
+      const summaryUrl = `https://${host}/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`;
+      const sumRes = await fetch(summaryUrl, {
+        headers: { 'User-Agent': 'NiyanshPharmaAI/1.0 (info@niyanshpharma.com)' },
+        signal: controller.signal,
+      });
+      if (!sumRes.ok) return null;
+      const sumJson = await sumRes.json();
+      if (!sumJson?.extract) return null;
+
+      return {
+        title: sumJson.title || topTitle,
+        extract: sumJson.extract,
+        url: sumJson?.content_urls?.desktop?.page || `https://${host}/wiki/${encodeURIComponent(topTitle)}`,
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let result = await fetchSummary(wikiHost, topic);
+  if (!result && wikiHost !== 'en.wikipedia.org') {
+    result = await fetchSummary('en.wikipedia.org', topic);
+  }
+  return result;
 }
 
 /**
@@ -790,12 +894,13 @@ function generateSmartFallbackReply({ query, intent, lang, isAuthorised, catalog
     };
   }
 
+  const mathAnswer = trySafeMathExpression(query);
+  if (mathAnswer) {
+    return { reply: mathAnswer, followUpSuggestions: [] };
+  }
+
   // Non-pharma general query when Gemini API key is not configured on the server
   if (!isPharma && !hasImage) {
-    const mathAnswer = trySafeMathExpression(query);
-    if (mathAnswer) {
-      return { reply: mathAnswer, followUpSuggestions: [] };
-    }
     return {
       reply: tr.generalFallbackUnavailable,
       followUpSuggestions: [],
@@ -1030,8 +1135,8 @@ function getLocalizedTemplates(lang) {
       ongoing: 'ચાલુ',
       foundHeader: (n) => `નિયાંશ ફાર્મા લાઇવ કૅટેલોગમાંથી મળેલી વિગતો (${n}):`,
       foundTableHeader: (n) => `નિયાંશ ફાર્મા લાઇવ કૅટેલોગમાંથી ${n} પ્રોડક્ટ્સ મળ્યા:`,
-      generalFallbackUnavailable: 'સામાન્ય વિષયો (કોડિંગ, શિક્ષણ, બિઝનેસ કે સામાન્ય જ્ઞાન) પર સંપૂર્ણ ChatGPT-સ્તરના જવાબો માટે સર્વર પર `GEMINI_API_KEY` સેટ હોવું જરૂરી છે. હાલ લાઇવ નિયાંશ ફાર્મા મેડિસિન, સોલ્ટ, સ્ટોક અને ટ્રેડ સ્કીમ સર્ચ તરત જ ઉપલબ્ધ છે.',
-      imageNeedsVision: 'ફોટો દ્વારા દવા ઓળખવા માટે AI Vision API સક્રિય હોવું જરૂરી છે. કૃપા કરીને દવાનું બ્રાન્ડ નામ અથવા સોલ્ટ કમ્પોઝિશન ટાઇપ કરો.',
+      generalFallbackUnavailable: 'આ પ્રશ્ન માટે હાલમાં મારી પાસે સંપૂર્ણ જનરલ-AI મોડલ કનેક્ટેડ નથી, પરંતુ હું વિષયોની પ્રાથમિક માહિતી, ગણતરી (જેમ કે `18% of 1200`), અને નિયાંશ ફાર્માની બધી દવાઓ, સોલ્ટ કમ્પોઝિશન, સ્ટોક અને 10+1 સ્કીમ્સ તરત જ શોધી શકું છું.',
+      imageNeedsVision: 'ફોટો દ્વારા દવા ઓળખવા માટે Vision AI સેવા સક્રિય નથી. કૃપા કરીને દવાનું બ્રાન્ડ નામ અથવા સોલ્ટ કમ્પોઝિશન લખો જેથી હું તરત જ સ્ટોક અને વિગતો તપાસી શકું.',
       medicalSafety: 'હું ફાર્માસ્યુટિકલ સહાયક છું, ડૉક્ટર નથી. હું રોગનું નિદાન કરી શકતો નથી કે દવા/ડોઝ લખી શકતો નથી. તબીબી સલાહ માટે કૃપા કરીને લાયકાત ધરાવતા ડૉક્ટર અથવા ફાર્માસિસ્ટનો સંપર્ક કરો.',
       greeting: (s) => `નમસ્તે! હું **નિયાંશ AI** છું. તમે મને સામાન્ય જ્ઞાન, કોડિંગ, બિઝનેસ અથવા નિયાંશ ફાર્માના **${s.totalProducts}** લાઇવ મેડિસિન પ્રોડક્ટ્સ, સ્ટોક અને સ્કીમ્સ વિશે કંઈ પણ પૂછી શકો છો.`,
       smallTalk: (q) => /^(thanks|thank|dhanyavad|abhar|aabhar)/i.test(q.trim()) ? 'તમારો આભાર! બીજી કોઈ મદદ જોઈએ તો પૂછો.' : 'હું મજામાં છું અને મદદ કરવા તૈયાર છું! તમે મને કોઈપણ સામાન્ય પ્રશ્ન, કોડિંગ, બિઝનેસ અથવા દવાઓ/સ્ટોક વિશે પૂછી શકો છો.',
@@ -1055,8 +1160,8 @@ function getLocalizedTemplates(lang) {
       ongoing: 'चालू',
       foundHeader: (n) => `नियांश फार्मा लाइव कैटलॉग से प्राप्त विवरण (${n}):`,
       foundTableHeader: (n) => `नियांश फार्मा लाइव कैटलॉग में ${n} उत्पाद मिले:`,
-      generalFallbackUnavailable: 'सामान्य विषयों (कोडिंग, शिक्षा, व्यवसाय या सामान्य ज्ञान) पर पूर्ण ChatGPT-स्तरीय उत्तरों के लिए सर्वर पर `GEMINI_API_KEY` कॉन्फ़िगर होना आवश्यक है। अभी लाइव नियांश फार्मा दवा, सॉल्ट, स्टॉक और ट्रेड स्कीम खोज पूरी तरह सक्रिय है।',
-      imageNeedsVision: 'फ़ोटो से दवा पहचानने के लिए AI Vision API सक्रिय होना आवश्यक है। कृपया दवा का ब्रांड नाम या सॉल्ट लिखें।',
+      generalFallbackUnavailable: 'इस प्रश्न के लिए अभी पूर्ण जनरेटिव AI मॉडल सक्रिय नहीं है, लेकिन मैं सामान्य जानकारी, प्रतिशत/मार्जिन गणना (जैसे `18% of 1200`), और नियांश फार्मा की सभी दवाओं, सॉल्ट, स्टॉक व 10+1 स्कीम्स की लाइव जानकारी तुरंत दे सकता हूँ।',
+      imageNeedsVision: 'फ़ोटो से दवा पहचानने की सेवा अभी सक्रिय नहीं है। कृपया दवा का ब्रांड नाम या सॉल्ट लिखें ताकि मैं तुरंत लाइव कैटलॉग में खोज सकूँ।',
       medicalSafety: 'मैं एक AI और फार्मास्युटिकल सहायक हूँ, डॉक्टर नहीं। मैं किसी बीमारी का निदान नहीं कर सकता और न ही दवा या खुराक की सलाह दे सकता हूँ। चिकित्सकीय सलाह के लिए कृपया योग्य डॉक्टर या फार्मासिस्ट से संपर्क करें।',
       greeting: (s) => `नमस्ते! मैं **नियांश AI** हूँ। आप मुझसे सामान्य ज्ञान, प्रोग्रामिंग, व्यवसाय या नियांश फार्मा के **${s.totalProducts}** लाइव दवा उत्पादों, स्टॉक और स्कीमों के बारे में कुछ भी पूछ सकते हैं।`,
       smallTalk: (q) => /^(thanks|thank|dhanyavad|abhar|aabhar)/i.test(q.trim()) ? 'आपका स्वागत है! कोई भी और मदद चाहिए तो बताएं।' : 'मैं बिल्कुल ठीक हूँ और मदद के लिए तैयार हूँ! आप मुझसे कोई भी सामान्य प्रश्न, कोडिंग, व्यवसाय या दवाओं/स्टॉक के बारे में पूछ सकते हैं।',
@@ -1079,8 +1184,8 @@ function getLocalizedTemplates(lang) {
     ongoing: 'Ongoing',
     foundHeader: (n) => `Here ${n === 1 ? 'is the verified product' : `are ${n} verified products`} from the **Niyansh Pharma** live database:`,
     foundTableHeader: (n) => `Here are ${n} matching formulations from the **Niyansh Pharma** live catalog:`,
-    generalFallbackUnavailable: 'Open-domain general AI reasoning (coding, academics, business strategy, and general Q&A) requires `GEMINI_API_KEY` to be configured on the server, which is currently unset. Live **Niyansh Pharma** medicine, salt, stock, and trade scheme search is active right now—feel free to ask any catalog question!',
-    imageNeedsVision: 'Medicine photo identification requires `GEMINI_API_KEY` (AI Vision) on the server. Please type the brand name or salt composition, and I will check the live Niyansh Pharma database right away.',
+    generalFallbackUnavailable: "I can help right away with factual lookups (e.g., *'Explain artificial intelligence'*), quick math/GST/margin calculations (e.g., *'18% of 1200'* or *'MRP 100 PTR 70 margin'*), and live **Niyansh Pharma** medicine, salt, stock, and 10+1 trade scheme searches. Full generative writing and custom code synthesis require an external AI model key to be enabled by the site administrator.",
+    imageNeedsVision: 'Image scanning is not enabled on this server right now. Please type the brand name or active salt composition on the pack, and I will look it up in the live Niyansh Pharma catalog right away.',
     medicalSafety: 'I am an AI assistant, not a doctor. I cannot diagnose conditions, prescribe medicines, recommend dosage instructions, or approve clinical substitutions. Please consult a qualified doctor or registered pharmacist for clinical decisions.',
     greeting: (s) => `Hello! I'm **Niyansh AI**. Ask me anything—from general knowledge, coding, and business questions to live **Niyansh Pharma** medicine search (${s.totalProducts} products across ${s.totalCompanies} companies), stock, and 10+1 schemes.`,
     smallTalk: (q) => {
@@ -1111,5 +1216,7 @@ module.exports = {
   sanitizeProductForAI,
   searchCatalogAndContext,
   buildSystemInstruction,
+  trySafeMathExpression,
+  lookupPublicKnowledge,
   generateSmartFallbackReply,
 };

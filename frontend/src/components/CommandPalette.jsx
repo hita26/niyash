@@ -164,9 +164,9 @@ export default function CommandPalette({ onOpenCart }) {
             {/* Live Search Results */}
             {products.length > 0 && (
               <Command.Group heading="Medicines & Products">
-                {products.map((prod) => (
+                {products.map((prod, idx) => (
                   <Command.Item
-                    key={prod._id}
+                    key={prod._id || prod.sku || idx}
                     value={`${prod.name} ${prod.composition || ''} ${prod.company || prod.brand || ''}`}
                     onSelect={() => runAction(() => navigate(`/products/${prod._id}`))}
                     className="np-cmdk-item"

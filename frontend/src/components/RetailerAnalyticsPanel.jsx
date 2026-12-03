@@ -35,7 +35,9 @@ export default function RetailerAnalyticsPanel({ orders = [], ledger = {} }) {
     }
 
     const monthMap = new Map(months.map((m) => [m.key, m]));
-    (orders || []).forEach((order) => {
+    const safeOrders = Array.isArray(orders) ? orders : [];
+    safeOrders.forEach((order) => {
+      if (!order || typeof order !== 'object') return;
       const rawDate = order.createdAt || order.orderDate || order.date;
       if (!rawDate) return;
       const d = new Date(rawDate);
@@ -56,7 +58,8 @@ export default function RetailerAnalyticsPanel({ orders = [], ledger = {} }) {
     const outstanding = Math.max(0, Number(ledger?.outstandingBalance) || 0);
     const creditLimit = Math.max(1, Number(ledger?.creditLimit) || 100000);
     const available = Math.max(0, creditLimit - outstanding);
-    const totalPaid = (ledger?.payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const safePayments = Array.isArray(ledger?.payments) ? ledger.payments : [];
+    const totalPaid = safePayments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0);
 
     return [
       { name: 'Available Credit', value: available },
@@ -100,8 +103,8 @@ export default function RetailerAnalyticsPanel({ orders = [], ledger = {} }) {
           </div>
         </div>
 
-        <div style={{ width: '100%', height: '210px' }}>
-          <ResponsiveContainer width="100%" height="100%">
+        <div style={{ width: '100%', height: '210px', minWidth: 0 }}>
+          <ResponsiveContainer width="100%" height={210} minWidth={0}>
             <AreaChart data={monthlyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <defs>
                 <linearGradient id="npSpendGrad" x1="0" y1="0" x2="0" y2="1">
@@ -160,8 +163,8 @@ export default function RetailerAnalyticsPanel({ orders = [], ledger = {} }) {
           </div>
         </div>
 
-        <div style={{ width: '100%', height: '210px' }}>
-          <ResponsiveContainer width="100%" height="100%">
+        <div style={{ width: '100%', height: '210px', minWidth: 0 }}>
+          <ResponsiveContainer width="100%" height={210} minWidth={0}>
             <BarChart data={creditSummaryData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
               <XAxis dataKey="name" tick={{ fill: tickColor, fontSize: 10.5 }} axisLine={false} tickLine={false} />

@@ -8981,7 +8981,9 @@ _Helpline: +91 9316566894_`;
               )}
 
               {activeTab === 'hero-slider' && (
-                <AdminHeroSliderManager token={token} showToast={showToast} />
+                <ErrorBoundary title="Home Hero Slider Manager">
+                  <AdminHeroSliderManager token={adminToken} showToast={showToast} />
+                </ErrorBoundary>
               )}
 
               {/* ==========================================

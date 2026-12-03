@@ -318,19 +318,41 @@ router.put('/banners', protect, adminOnly, async (req, res) => {
         : (Array.isArray(existingBanners.heroSlides) ? existingBanners.heroSlides : DEFAULT_HERO_SLIDES)
     };
 
+    let dbSaved = false;
+    let dbErrorMsg = '';
     try {
       await SiteSetting.findOneAndUpdate(
         { key: 'banners' },
         { value: updatedBanners },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
+      dbSaved = true;
     } catch (dbErr) {
+      dbErrorMsg = dbErr.message;
       console.warn('Could not save banners to MongoDB, saving locally:', dbErr.message);
     }
 
-    const currentLocal = readLocalSettings();
-    currentLocal.banners = updatedBanners;
-    writeLocalSettings(currentLocal);
+    let localSaved = false;
+    try {
+      const currentLocal = readLocalSettings();
+      currentLocal.banners = updatedBanners;
+      writeLocalSettings(currentLocal);
+      localSaved = fs.existsSync(SETTINGS_FILE);
+    } catch (_) {}
+
+    if (!dbSaved && process.env.VERCEL) {
+      return res.status(500).json({
+        success: false,
+        message: `Could not persist banner slides to database: ${dbErrorMsg || 'Database error'}`
+      });
+    }
+
+    if (!dbSaved && !localSaved) {
+      return res.status(500).json({
+        success: false,
+        message: 'Could not persist banner settings to database or local storage'
+      });
+    }
 
     return res.json({ success: true, message: 'Banner images updated successfully', banners: updatedBanners });
   } catch (err) {

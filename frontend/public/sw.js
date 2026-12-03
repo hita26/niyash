@@ -1,5 +1,5 @@
 // Niyansh Pharma Service Worker (PWA Offline & App Shell Engine)
-const CACHE_NAME = 'niyansh-pharma-v10';
+const CACHE_NAME = 'niyansh-pharma-v11';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -71,11 +71,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets (Images, fonts, CSS, JS): Stale-While-Revalidate
+  // Static Assets (Images, fonts, CSS, JS): Stale-While-Revalidate (skip caching HTML fallback for JS/CSS)
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+        const contentType = (networkResponse?.headers?.get('content-type') || '').toLowerCase();
+        const isAssetScriptOrStyle = url.pathname.startsWith('/assets/') && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'));
+        const isHtmlFallback = contentType.includes('text/html');
+
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic' && !(isAssetScriptOrStyle && isHtmlFallback)) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(request, responseToCache);

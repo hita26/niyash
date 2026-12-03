@@ -42,7 +42,7 @@ const DEFAULT_SLIDES = [
   }
 ];
 
-function compressImageToDataUrl(file, maxDim = 1600, quality = 0.86) {
+function compressImageToDataUrl(file, maxDim = 1280, initialQuality = 0.84) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file'));
@@ -64,9 +64,18 @@ function compressImageToDataUrl(file, maxDim = 1600, quality = 0.86) {
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#08111f';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const outputMime = file.type === 'image/png' && file.size < 450000 ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(outputMime, quality));
+
+        let quality = initialQuality;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        // Ensure compressed image stays well under Vercel's 4.5MB serverless request limit
+        while (dataUrl.length > 480000 && quality > 0.45) {
+          quality = Number((quality - 0.12).toFixed(2));
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(dataUrl);
       };
       img.src = event.target.result;
     };
@@ -79,7 +88,16 @@ export default function AdminHeroSliderManager({ token, showToast }) {
   const [bannersMeta, setBannersMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
+
+  const getAuthToken = () => {
+    if (token) return token;
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('niyansh_admin_token') || '';
+    }
+    return '';
+  };
 
   useEffect(() => {
     let active = true;
@@ -132,10 +150,43 @@ export default function AdminHeroSliderManager({ token, showToast }) {
       },
       ...prev
     ]);
+    setHasUnsavedChanges(true);
+  };
+
+  const handleUploadAndAddSlide = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      notify('Please upload a valid JPG, PNG, or WEBP image', 'error');
+      return;
+    }
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setSlides((prev) => [
+        {
+          id: `slide-${Date.now()}`,
+          image: dataUrl,
+          badge: '',
+          title: '',
+          subtitle: '',
+          ctaText: '',
+          ctaLink: '/products',
+          fitMode: 'fit',
+          enabled: true
+        },
+        ...prev
+      ]);
+      setHasUnsavedChanges(true);
+      notify('Photo added as Slide #1! Click "Save & Publish Live" to publish.');
+    } catch (err) {
+      notify(err.message || 'Could not process image', 'error');
+    }
   };
 
   const updateSlide = (id, patch) => {
     setSlides((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setHasUnsavedChanges(true);
   };
 
   const moveSlide = (index, direction) => {
@@ -147,10 +198,12 @@ export default function AdminHeroSliderManager({ token, showToast }) {
       next.splice(target, 0, item);
       return next;
     });
+    setHasUnsavedChanges(true);
   };
 
   const removeSlide = (id) => {
     setSlides((prev) => prev.filter((s) => s.id !== id));
+    setHasUnsavedChanges(true);
   };
 
   const handleFileUpload = async (id, e) => {
@@ -172,28 +225,43 @@ export default function AdminHeroSliderManager({ token, showToast }) {
 
   const handleSave = async () => {
     const validSlides = slides.filter((s) => s.image && s.image.trim().length > 0);
+    const authToken = getAuthToken();
+    if (!authToken) {
+      notify('Admin session token missing. Please sign out and log in again.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch('/api/settings/banners', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
+          Authorization: `Bearer ${authToken}`
         },
         body: JSON.stringify({
-          ...bannersMeta,
+          homeHeroImage: bannersMeta.homeHeroImage,
+          aboutHeroImage: bannersMeta.aboutHeroImage,
+          quickOrderBannerImage: bannersMeta.quickOrderBannerImage,
           heroSlides: validSlides
         })
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (_) {
+        data = { message: `Server returned HTTP ${res.status}` };
+      }
       if (res.ok && data.success) {
         if (Array.isArray(data.banners?.heroSlides)) {
           setSlides(data.banners.heroSlides);
+          setBannersMeta(data.banners);
         }
+        setHasUnsavedChanges(false);
         broadcastLiveEvent(SYNC_EVENTS.SETTINGS_UPDATED, { source: 'hero-slider' });
         notify('Hero Slider saved and published live!');
       } else {
-        notify(data.message || 'Failed to save Hero Slider', 'error');
+        notify(data.message || `Failed to save Hero Slider (HTTP ${res.status})`, 'error');
       }
     } catch (err) {
       notify('Network error while saving slides: ' + err.message, 'error');
@@ -204,6 +272,7 @@ export default function AdminHeroSliderManager({ token, showToast }) {
 
   const handleResetDefaults = () => {
     setSlides(DEFAULT_SLIDES);
+    setHasUnsavedChanges(true);
     notify('Default banners restored in editor. Click "Save & Publish Live" to apply.');
   };
 
@@ -229,6 +298,13 @@ export default function AdminHeroSliderManager({ token, showToast }) {
           <button type="button" onClick={handleResetDefaults} className="btn btn-outline btn-sm" style={{ padding: '9px 14px', borderRadius: '10px', gap: '6px' }}>
             <RotateCcw size={15} /> Reset Defaults
           </button>
+          <label
+            className="btn btn-outline btn-sm"
+            style={{ padding: '9px 14px', borderRadius: '10px', gap: '6px', borderColor: '#059669', color: '#059669', cursor: 'pointer', margin: 0 }}
+          >
+            <Upload size={15} /> Upload Photo Slide
+            <input type="file" accept="image/*" onChange={handleUploadAndAddSlide} style={{ display: 'none' }} />
+          </label>
           <button type="button" onClick={handleAddSlide} className="btn btn-outline btn-sm" style={{ padding: '9px 14px', borderRadius: '10px', gap: '6px', borderColor: 'var(--primary-blue)', color: 'var(--primary-blue)' }}>
             <Plus size={16} /> Add Slide
           </button>
@@ -237,9 +313,16 @@ export default function AdminHeroSliderManager({ token, showToast }) {
             onClick={handleSave}
             disabled={saving}
             className="btn btn-primary"
-            style={{ padding: '10px 20px', gap: '8px', fontSize: '0.88rem', fontWeight: '700', borderRadius: '10px' }}
+            style={{
+              padding: '10px 20px',
+              gap: '8px',
+              fontSize: '0.88rem',
+              fontWeight: '700',
+              borderRadius: '10px',
+              boxShadow: hasUnsavedChanges ? '0 0 0 3px rgba(34, 197, 94, 0.35)' : undefined
+            }}
           >
-            <Save size={16} /> {saving ? 'Publishing...' : 'Save & Publish Live'}
+            <Save size={16} /> {saving ? 'Publishing...' : (hasUnsavedChanges ? 'Save & Publish Live *' : 'Save & Publish Live')}
           </button>
         </div>
       </div>

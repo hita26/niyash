@@ -8,6 +8,7 @@ import { useLanguage } from '../context/LanguageContext';
 import PharmaMoleculesCanvas from '../components/PharmaMoleculesCanvas';
 import AnimatedCounter from '../components/AnimatedCounter';
 import HeroSlider from '../components/HeroSlider';
+import ErrorBoundary from '../components/ErrorBoundary';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { useLiveSync, SYNC_EVENTS } from '../utils/liveSync';
 
@@ -418,7 +419,9 @@ function Home({ addToCart }) {
       </section>
 
       {/* Admin-Managed Adaptive Crop-Free Hero Slider */}
-      <HeroSlider slides={heroSlides} />
+      <ErrorBoundary fallback={null}>
+        <HeroSlider slides={heroSlides} />
+      </ErrorBoundary>
 
       {/* Shop By Category Section */}
       <section className="section" style={{ backgroundColor: 'var(--bg-surface)' }}>

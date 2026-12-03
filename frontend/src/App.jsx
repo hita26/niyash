@@ -20,27 +20,59 @@ import ErrorBoundary from './components/ErrorBoundary';
 import SkeletonLoader from './components/SkeletonLoader';
 import CommandPalette from './components/CommandPalette';
 
+// Retry-capable lazy loader: recovers automatically if a deployment invalidates old chunk hashes
+function lazyWithRetry(importer) {
+  return React.lazy(async () => {
+    try {
+      return await importer();
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+      const isChunkError =
+        msg.includes('dynamically imported module') ||
+        msg.includes('Importing a module script failed') ||
+        msg.includes('ChunkLoadError') ||
+        msg.includes('Failed to fetch');
+
+      if (isChunkError && typeof window !== 'undefined') {
+        const lastReload = Number(sessionStorage.getItem('np_chunk_reload_at') || 0);
+        if (Date.now() - lastReload > 15000) {
+          sessionStorage.setItem('np_chunk_reload_at', String(Date.now()));
+          if ('caches' in window) {
+            try {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            } catch (_) {}
+          }
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    }
+  });
+}
+
 // Route-level code splitting for faster initial mobile/desktop loads
-const About = React.lazy(() => import('./pages/About'));
-const Products = React.lazy(() => import('./pages/Products'));
-const OurProducts = React.lazy(() => import('./pages/OurProducts'));
-const ProductDetail = React.lazy(() => import('./pages/ProductDetail'));
-const Contact = React.lazy(() => import('./pages/Contact'));
-const Career = React.lazy(() => import('./pages/Career'));
-const Partner = React.lazy(() => import('./pages/Partner'));
-const Supplier = React.lazy(() => import('./pages/Supplier'));
-const Manufacturing = React.lazy(() => import('./pages/Manufacturing'));
-const NewsFeed = React.lazy(() => import('./pages/NewsFeed'));
-const QuickOrder = React.lazy(() => import('./pages/QuickOrder'));
-const OutstandingLedger = React.lazy(() => import('./pages/OutstandingLedger'));
-const RetailerDashboard = React.lazy(() => import('./pages/RetailerDashboard'));
-const Cart = React.lazy(() => import('./pages/Cart'));
-const Checkout = React.lazy(() => import('./pages/Checkout'));
-const OrderConfirmation = React.lazy(() => import('./pages/OrderConfirmation'));
-const CompanyDirectory = React.lazy(() => import('./pages/CompanyDirectory'));
-const CompanyDetail = React.lazy(() => import('./pages/CompanyDetail'));
-const SecurityCheck = React.lazy(() => import('./pages/SecurityCheck'));
-const Admin = React.lazy(() => import('./pages/Admin'));
+const About = lazyWithRetry(() => import('./pages/About'));
+const Products = lazyWithRetry(() => import('./pages/Products'));
+const OurProducts = lazyWithRetry(() => import('./pages/OurProducts'));
+const ProductDetail = lazyWithRetry(() => import('./pages/ProductDetail'));
+const Contact = lazyWithRetry(() => import('./pages/Contact'));
+const Career = lazyWithRetry(() => import('./pages/Career'));
+const Partner = lazyWithRetry(() => import('./pages/Partner'));
+const Supplier = lazyWithRetry(() => import('./pages/Supplier'));
+const Manufacturing = lazyWithRetry(() => import('./pages/Manufacturing'));
+const NewsFeed = lazyWithRetry(() => import('./pages/NewsFeed'));
+const QuickOrder = lazyWithRetry(() => import('./pages/QuickOrder'));
+const OutstandingLedger = lazyWithRetry(() => import('./pages/OutstandingLedger'));
+const RetailerDashboard = lazyWithRetry(() => import('./pages/RetailerDashboard'));
+const Cart = lazyWithRetry(() => import('./pages/Cart'));
+const Checkout = lazyWithRetry(() => import('./pages/Checkout'));
+const OrderConfirmation = lazyWithRetry(() => import('./pages/OrderConfirmation'));
+const CompanyDirectory = lazyWithRetry(() => import('./pages/CompanyDirectory'));
+const CompanyDetail = lazyWithRetry(() => import('./pages/CompanyDetail'));
+const SecurityCheck = lazyWithRetry(() => import('./pages/SecurityCheck'));
+const Admin = lazyWithRetry(() => import('./pages/Admin'));
 
 function RoutePageFallback() {
   return (
@@ -480,8 +512,9 @@ function AppContent() {
         />
 
         <main style={{ flex: 1 }}>
-          <Suspense fallback={<RoutePageFallback />}>
-            <Routes>
+          <ErrorBoundary>
+            <Suspense fallback={<RoutePageFallback />}>
+              <Routes>
               <Route path="/" element={<Home addToCart={addToCart} />} />
               <Route path="/about" element={<About />} />
               <Route path="/about-us" element={<About />} />
@@ -566,7 +599,8 @@ function AppContent() {
               {/* Catch-all route to safely redirect any undefined route back to Home */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-          </Suspense>
+            </Suspense>
+          </ErrorBoundary>
         </main>
 
         <Footer compact={isB2BPortal} />
@@ -603,7 +637,9 @@ function AppContent() {
           theme={isDark ? 'dark' : 'light'}
         />
 
-        <CommandPalette onOpenCart={() => setIsCartOpen(true)} />
+        <ErrorBoundary fallback={null}>
+          <CommandPalette onOpenCart={() => setIsCartOpen(true)} />
+        </ErrorBoundary>
 
         <AuthModal 
           isOpen={isAuthOpen}

@@ -40,6 +40,7 @@ import {
 import PaymentGatewayModal from '../components/PaymentGatewayModal';
 import SkeletonLoader from '../components/SkeletonLoader';
 import RetailerAnalyticsPanel from '../components/RetailerAnalyticsPanel';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
 import { toast } from 'sonner';
 
@@ -795,7 +796,9 @@ export default function RetailerDashboard({ reorderToCart }) {
         </div>
 
         {/* Interactive 6-Month Order & Credit Analytics (Recharts) */}
-        <RetailerAnalyticsPanel orders={orders} ledger={ledger} />
+        <ErrorBoundary fallback={null}>
+          <RetailerAnalyticsPanel orders={orders} ledger={ledger} />
+        </ErrorBoundary>
 
         {/* Floating Segmented Pill Tab Switcher */}
         <div

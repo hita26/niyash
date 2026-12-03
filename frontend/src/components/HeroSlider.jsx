@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, ArrowRight, Sparkles } from 'lucide-react';
 
 export default function HeroSlider({ slides = [] }) {
   const activeSlides = useMemo(
-    () => (Array.isArray(slides) ? slides.filter((s) => s && s.enabled !== false && s.image) : []),
+    () => (Array.isArray(slides) ? slides.filter((s) => s && s.enabled !== false && typeof s.image === 'string' && s.image.trim().length > 0) : []),
     [slides]
   );
 
@@ -15,9 +15,11 @@ export default function HeroSlider({ slides = [] }) {
     []
   );
 
+  const plugins = useMemo(() => [autoplayPlugin], [autoplayPlugin]);
+
   const [emblaRef, emblaApi] = useEmblaCarousel(
     { loop: activeSlides.length > 1, align: 'start', skipSnaps: false },
-    activeSlides.length > 1 ? [autoplayPlugin] : []
+    plugins
   );
 
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -40,9 +42,18 @@ export default function HeroSlider({ slides = [] }) {
 
   // Re-initialize Embla safely whenever admin updates slides dynamically
   useEffect(() => {
-    if (emblaApi) {
-      emblaApi.reInit();
-    }
+    if (!emblaApi) return;
+    emblaApi.reInit();
+    try {
+      const autoplay = emblaApi.plugins()?.autoplay;
+      if (autoplay) {
+        if (activeSlides.length > 1) {
+          autoplay.play();
+        } else {
+          autoplay.stop();
+        }
+      }
+    } catch (_) {}
   }, [emblaApi, activeSlides.length]);
 
   if (activeSlides.length === 0) return null;

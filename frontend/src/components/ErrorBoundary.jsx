@@ -16,11 +16,17 @@ export default class ErrorBoundary extends React.Component {
     this.setState({ errorInfo });
   }
 
-  handleReset = () => {
+  handleReset = async () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
     if (this.props.onReset) {
       this.props.onReset();
     } else {
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        try {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        } catch (_) {}
+      }
       window.location.reload();
     }
   };
@@ -64,19 +70,21 @@ export default class ErrorBoundary extends React.Component {
             {this.props.message || 'An unexpected rendering issue occurred. Our system recorded this incident.'}
           </p>
 
-          {process.env.NODE_ENV !== 'production' && this.state.error && (
+          {this.state.error && (
             <pre style={{
               textAlign: 'left',
-              padding: '12px',
-              backgroundColor: '#f8fafc',
-              border: '1px solid #cbd5e1',
+              padding: '10px 12px',
+              backgroundColor: 'var(--bg-surface-alt, #f8fafc)',
+              border: '1px solid var(--border-light, #cbd5e1)',
               borderRadius: '8px',
-              fontSize: '0.78rem',
+              fontSize: '0.75rem',
               color: '#dc2626',
               overflowX: 'auto',
-              marginBottom: '20px'
+              marginBottom: '20px',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word'
             }}>
-              {this.state.error.toString()}
+              {this.state.error.message || this.state.error.toString()}
             </pre>
           )}
 

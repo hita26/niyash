@@ -116,6 +116,7 @@ body {
   width: 100%;
   max-width: 100vw;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: clip;
 }
 
@@ -1354,6 +1355,7 @@ input[type="submit"]:disabled {
   left: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   background-color: rgba(0,0,0,0.5);
   backdrop-filter: blur(4px);
   z-index: 1000;
@@ -1940,6 +1942,7 @@ input[type="submit"]:disabled {
     bottom: 0;
     width: min(85vw, 360px);
     height: 100vh;
+    height: 100dvh;
     background-color: #ffffff;
     z-index: 1060;
     overflow-y: auto;
@@ -3626,7 +3629,9 @@ body.dark-theme {
   top: 76px !important;
   align-self: flex-start !important;
   height: calc(100vh - 92px) !important;
+  height: calc(100dvh - 92px) !important;
   max-height: calc(100vh - 92px) !important;
+  max-height: calc(100dvh - 92px) !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   overscroll-behavior: contain !important;
@@ -5950,8 +5955,8 @@ a:active,
               radial-gradient(circle at 90% 80%, rgba(2, 132, 199, 0.04) 0%, transparent 40%),
               radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.03) 0%, transparent 50%),
               var(--bg-main);
-  background-attachment: fixed;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 [data-theme="dark"] .admin-glass-workspace {
@@ -5959,7 +5964,6 @@ a:active,
               radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.06) 0%, transparent 45%),
               radial-gradient(circle at 50% 30%, rgba(12, 61, 108, 0.25) 0%, transparent 60%),
               #070d18;
-  background-attachment: fixed;
 }
 
 /* Smart Glass Sidebar */
@@ -5975,7 +5979,9 @@ a:active,
   top: 76px !important;
   align-self: flex-start !important;
   height: calc(100vh - 92px) !important;
+  height: calc(100dvh - 92px) !important;
   max-height: calc(100vh - 92px) !important;
+  max-height: calc(100dvh - 92px) !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   overscroll-behavior: contain !important;

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import useEmblaCarousel from 'embla-carousel-react';
 import Autoplay from 'embla-carousel-autoplay';
+import Fade from 'embla-carousel-fade';
 import { ChevronLeft, ChevronRight, ArrowRight, Sparkles } from 'lucide-react';
 
 export default function HeroSlider({ slides = [], loading = false }) {
@@ -10,15 +11,22 @@ export default function HeroSlider({ slides = [], loading = false }) {
     [slides]
   );
 
-  const autoplayPlugin = useMemo(
-    () => Autoplay({ delay: 4800, stopOnInteraction: false, stopOnMouseEnter: true }),
+  const prefersReducedMotion = useMemo(
+    () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     []
   );
 
-  const plugins = useMemo(() => [autoplayPlugin], [autoplayPlugin]);
+  const autoplayPlugin = useMemo(
+    () => Autoplay({ delay: 4800, stopOnInteraction: false, stopOnMouseEnter: true, playOnInit: !prefersReducedMotion }),
+    [prefersReducedMotion]
+  );
+
+  const fadePlugin = useMemo(() => Fade(), []);
+
+  const plugins = useMemo(() => [autoplayPlugin, fadePlugin], [autoplayPlugin, fadePlugin]);
 
   const [emblaRef, emblaApi] = useEmblaCarousel(
-    { loop: activeSlides.length > 1, align: 'start', skipSnaps: false },
+    { loop: activeSlides.length > 1, align: 'center', containScroll: false, skipSnaps: false },
     plugins
   );
 
@@ -87,7 +95,11 @@ export default function HeroSlider({ slides = [], loading = false }) {
                 const isCover = slide.fitMode === 'cover';
 
                 return (
-                  <div key={slide.id || idx} className="np-embla-slide">
+                  <div
+                    key={slide.id || idx}
+                    className="np-embla-slide"
+                    data-active={selectedIndex === idx ? 'true' : 'false'}
+                  >
                     {/* Blurred ambient backdrop guarantees zero ugly bars in auto-fit mode */}
                     {!isCover && (
                       <img

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Command } from 'cmdk';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -107,7 +107,7 @@ export default function CommandPalette({ onOpenCart }) {
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           className="np-cmdk-overlay"
           style={{ animation: 'none' }}
           initial={{ opacity: 0 }}
@@ -118,7 +118,7 @@ export default function CommandPalette({ onOpenCart }) {
             if (e.target === e.currentTarget) closePalette();
           }}
         >
-          <motion.div
+          <m.div
             className="np-cmdk-dialog"
             role="dialog"
             aria-modal="true"
@@ -156,7 +156,7 @@ export default function CommandPalette({ onOpenCart }) {
             </button>
           </div>
 
-          <Command.List className="np-cmdk-list">
+          <Command.List className="np-cmdk-list" data-lenis-prevent>
             <Command.Empty className="np-cmdk-empty">
               {searching ? 'Searching medicine catalog...' : 'No matching page or medicine found.'}
             </Command.Empty>
@@ -334,8 +334,8 @@ export default function CommandPalette({ onOpenCart }) {
             </span>
           </div>
             </Command>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

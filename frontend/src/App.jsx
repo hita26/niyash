@@ -1,7 +1,10 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
-import { MotionConfig } from 'framer-motion';
+import { LazyMotion, MotionConfig } from 'framer-motion';
+import Lenis from 'lenis';
+
+const loadMotionFeatures = () => import('./utils/motionFeatures').then((mod) => mod.default);
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './utils/queryClient';
 import { useCartStore } from './store/useCartStore';
@@ -109,6 +112,7 @@ function AppContent() {
   const [pendingCartProduct, setPendingCartProduct] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const lenisRef = useRef(null);
   const location = useLocation();
   const { isDark } = useTheme();
   
@@ -289,6 +293,40 @@ function AppContent() {
     const timer = setTimeout(prefetchTopRoutes, 1800);
     return () => clearTimeout(timer);
   }, [user]);
+
+  // Lenis buttery-smooth wheel scroll (automatically disabled under prefers-reduced-motion)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const lenis = new Lenis({
+      autoRaf: true,
+      lerp: 0.1,
+      smoothWheel: true,
+      anchors: true
+    });
+    lenisRef.current = lenis;
+    window.__npLenis = lenis;
+
+    return () => {
+      lenis.destroy();
+      lenisRef.current = null;
+      if (window.__npLenis === lenis) {
+        delete window.__npLenis;
+      }
+    };
+  }, []);
+
+  // Pause Lenis inertia whenever any modal/drawer is open so background scroll never fights focus
+  useEffect(() => {
+    const lenis = lenisRef.current;
+    if (!lenis) return;
+    if (isCartOpen || isAuthOpen || isMobileMenuOpen) {
+      lenis.stop();
+    } else {
+      lenis.start();
+    }
+  }, [isCartOpen, isAuthOpen, isMobileMenuOpen]);
 
   // Global Uppercase Form Input Enforcer (All forms except Login credentials & passwords)
   useEffect(() => {
@@ -525,7 +563,7 @@ function AppContent() {
         />
       )}
       <ScrollToTop />
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', position: 'relative' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh', position: 'relative' }}>
         <Header 
           cartCount={enquiryCart.reduce((total, item) => total + item.quantity, 0)} 
           onOpenCart={() => setIsCartOpen(true)}
@@ -688,19 +726,21 @@ function AppContent() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion="user">
-        <Router>
-          <LanguageProvider>
-            <ThemeProvider>
-              <AuthProvider>
-                <ErrorBoundary>
-                  <AppContent />
-                </ErrorBoundary>
-              </AuthProvider>
-            </ThemeProvider>
-          </LanguageProvider>
-        </Router>
-      </MotionConfig>
+      <LazyMotion features={loadMotionFeatures}>
+        <MotionConfig reducedMotion="user">
+          <Router>
+            <LanguageProvider>
+              <ThemeProvider>
+                <AuthProvider>
+                  <ErrorBoundary>
+                    <AppContent />
+                  </ErrorBoundary>
+                </AuthProvider>
+              </ThemeProvider>
+            </LanguageProvider>
+          </Router>
+        </MotionConfig>
+      </LazyMotion>
     </QueryClientProvider>
   );
 }

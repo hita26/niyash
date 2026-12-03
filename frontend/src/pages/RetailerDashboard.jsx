@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { m } from 'framer-motion';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -838,7 +838,7 @@ export default function RetailerDashboard({ reorderToCart }) {
             }}
           >
             {activeTab === 'orders' && (
-              <motion.span
+              <m.span
                 layoutId="retailer-active-tab-pill"
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                 style={{
@@ -876,7 +876,7 @@ export default function RetailerDashboard({ reorderToCart }) {
             }}
           >
             {activeTab === 'invoices' && (
-              <motion.span
+              <m.span
                 layoutId="retailer-active-tab-pill"
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                 style={{
@@ -914,7 +914,7 @@ export default function RetailerDashboard({ reorderToCart }) {
             }}
           >
             {activeTab === 'schemes' && (
-              <motion.span
+              <m.span
                 layoutId="retailer-active-tab-pill"
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                 style={{

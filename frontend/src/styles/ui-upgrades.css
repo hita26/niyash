@@ -507,14 +507,19 @@
 
 @media (max-width: 640px) {
   .np-embla-slide {
-    height: clamp(200px, 54vw, 270px);
+    height: clamp(210px, 56vw, 290px);
+  }
+  .np-slide-bg-blur {
+    filter: blur(14px) brightness(0.62) saturate(1.1);
   }
   .np-slide-overlay {
-    background: linear-gradient(180deg, rgba(8, 17, 31, 0.08) 0%, rgba(8, 17, 31, 0.78) 65%, rgba(8, 17, 31, 0.92) 100%);
+    background: linear-gradient(180deg, rgba(8, 17, 31, 0.08) 0%, rgba(8, 17, 31, 0.78) 62%, rgba(8, 17, 31, 0.94) 100%);
     padding: 14px;
   }
   .np-slide-subtitle {
-    display: none;
+    -webkit-line-clamp: 1;
+    font-size: 0.78rem;
+    margin-bottom: 8px;
   }
   .np-slider-arrow {
     width: 32px;
@@ -522,9 +527,130 @@
   }
 }
 
+@media (max-width: 380px) {
+  .np-slide-subtitle {
+    display: none;
+  }
+}
+
+@keyframes npSlideContentIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .np-embla-slide[data-active="true"] .np-slide-overlay-content {
+    animation: npSlideContentIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 /* ==========================================
-   RENDER & SCROLL SMOOTHNESS OPTIMIZATIONS
+   FLUID DESIGN TOKENS & CONTAINER QUERIES
    ========================================== */
+:root {
+  --np-space-xs: clamp(0.5rem, 0.42rem + 0.35vw, 0.75rem);
+  --np-space-sm: clamp(0.75rem, 0.65rem + 0.5vw, 1.1rem);
+  --np-space-md: clamp(1rem, 0.85rem + 0.75vw, 1.6rem);
+  --np-space-lg: clamp(1.5rem, 1.2rem + 1.5vw, 2.75rem);
+}
+
+.products-grid,
+.categories-grid {
+  container-type: inline-size;
+}
+
+@container (max-width: 440px) {
+  .product-card {
+    padding: 12px;
+  }
+}
+
+/* ==========================================
+   VAUL NATIVE MOBILE SWIPE BOTTOM DRAWER
+   ========================================== */
+.np-vaul-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 10050);
+  background: rgba(8, 17, 31, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.np-vaul-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--z-modal, 10050) + 1);
+  max-height: 92vh;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-dark, #0f172a);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -16px 48px rgba(8, 17, 31, 0.28);
+  outline: none;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-theme="dark"] .np-vaul-drawer {
+  background: var(--bg-card, #0f172a);
+  color: var(--text-dark, #f8fafc);
+  border-top: 1px solid var(--border-light, #1e293b);
+}
+
+.np-vaul-handle-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 4px;
+  flex-shrink: 0;
+  cursor: grab;
+}
+
+.np-vaul-handle {
+  width: 42px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-medium, #cbd5e1);
+}
+
+.np-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================
+   LENIS SMOOTH SCROLL & RENDER POLISH
+   ========================================== */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
 footer,
 .brands-marquee-wrap {
   content-visibility: auto;
@@ -534,4 +660,13 @@ footer,
 .sidebar-body,
 .np-cmdk-list {
   overscroll-behavior-y: contain;
+}
+
+@media (max-width: 768px) {
+  .admin-glass-sidebar,
+  .sidebar-backdrop,
+  .np-cmdk-overlay {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }

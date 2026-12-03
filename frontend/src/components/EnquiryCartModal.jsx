@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
+import { Drawer } from 'vaul';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   X,
@@ -42,8 +43,25 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
   const [isSuccess, setIsSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Lock background page scroll (including iOS Safari) and listen for Escape key
-  useBodyScrollLock(isOpen);
+  const [isMobileSheet, setIsMobileSheet] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = (e) => setIsMobileSheet(e.matches);
+    try {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    } catch (_) {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }
+  }, []);
+
+  // Lock background page scroll on desktop drawer (Vaul manages scroll lock on mobile)
+  useBodyScrollLock(isOpen && !isMobileSheet);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -194,29 +212,8 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
     navigate('/quick-order');
   };
 
-  return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          className="sidebar-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: 'easeOut' }}
-          onClick={onClose}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Wholesale Cart Drawer"
-            className="sidebar-panel"
-            style={{ animation: 'none' }}
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 360, damping: 36, mass: 0.9 }}
-            onClick={(e) => e.stopPropagation()}
-          >
+  const drawerContent = (
+    <>
         {/* Header */}
         <div className="sidebar-header" style={{ gap: '8px' }}>
           <h2 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, margin: 0 }}>
@@ -243,7 +240,7 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
         </div>
 
         {/* Body */}
-        <div className="sidebar-body">
+        <div className="sidebar-body" data-lenis-prevent>
           {isSuccess ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '15px', textAlign: 'center' }}>
               <CheckCircle size={60} color="var(--secondary-green)" />
@@ -718,8 +715,67 @@ function EnquiryCartModal({ isOpen, onClose, cartItems, updateQuantity, removeFr
             </div>
           )}
         </div>
-          </motion.div>
-        </motion.div>
+    </>
+  );
+
+  if (isMobileSheet) {
+    return (
+      <Drawer.Root
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <Drawer.Portal>
+          <Drawer.Overlay className="np-vaul-overlay" />
+          <Drawer.Content
+            className="np-vaul-drawer"
+            aria-label="Wholesale Cart Drawer"
+            data-lenis-prevent
+          >
+            <div className="np-vaul-handle-wrap">
+              <div className="np-vaul-handle" />
+            </div>
+            <Drawer.Title className="np-sr-only">
+              {t('cart.title', 'Wholesale Cart')}
+            </Drawer.Title>
+            <Drawer.Description className="np-sr-only">
+              Review your B2B pharmaceutical enquiry and wholesale cart items.
+            </Drawer.Description>
+            {drawerContent}
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <m.div
+          className="sidebar-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          onClick={onClose}
+        >
+          <m.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Wholesale Cart Drawer"
+            className="sidebar-panel"
+            style={{ animation: 'none' }}
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 36, mass: 0.9 }}
+            onClick={(e) => e.stopPropagation()}
+            data-lenis-prevent
+          >
+            {drawerContent}
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

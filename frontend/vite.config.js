@@ -1,9 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import compression from 'vite-plugin-compression';
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    compression({ algorithm: 'gzip', ext: '.gz', threshold: 10240 }),
+    compression({ algorithm: 'brotliCompress', ext: '.br', threshold: 10240 })
+  ],
   server: {
     port: 3000,
     proxy: {
@@ -26,6 +31,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-core': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-data': ['@tanstack/react-query', 'zustand'],
           'vendor-icons': ['lucide-react'],
           'vendor-xlsx': ['xlsx'],
           'vendor-ui': ['sonner', 'cmdk', 'framer-motion', '@formkit/auto-animate/react', 'embla-carousel-react', 'embla-carousel-autoplay'],

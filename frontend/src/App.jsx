@@ -2,6 +2,9 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
 import { MotionConfig } from 'framer-motion';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './utils/queryClient';
+import { useCartStore } from './store/useCartStore';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -252,15 +255,40 @@ function AppContent() {
     return () => window.removeEventListener('niyansh:quickorder-cart-sync', handleQuickOrderSync);
   }, [user]);
 
-  // Save cart to localStorage and notify ProductCards & QuickOrder whenever it changes
+  // Save cart to localStorage, sync Zustand store, and notify QuickOrder whenever it changes
   useEffect(() => {
     if (user) {
       localStorage.setItem('niyansh_enquiry_cart', JSON.stringify(enquiryCart));
+      useCartStore.getState().syncFromItems(enquiryCart);
     } else {
       localStorage.removeItem('niyansh_enquiry_cart');
+      useCartStore.getState().clearMap();
     }
     window.dispatchEvent(new CustomEvent('niyansh:cart-updated', { detail: enquiryCart }));
   }, [enquiryCart, user]);
+
+  // Idle background prefetch of high-traffic routes for 0ms navigation after initial paint
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn?.saveData) return;
+
+    const prefetchTopRoutes = () => {
+      import('./pages/Products').catch(() => {});
+      import('./pages/CompanyDirectory').catch(() => {});
+      if (user) {
+        import('./pages/QuickOrder').catch(() => {});
+        import('./pages/RetailerDashboard').catch(() => {});
+      }
+    };
+
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(prefetchTopRoutes, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(prefetchTopRoutes, 1800);
+    return () => clearTimeout(timer);
+  }, [user]);
 
   // Global Uppercase Form Input Enforcer (All forms except Login credentials & passwords)
   useEffect(() => {
@@ -659,19 +687,21 @@ function AppContent() {
 
 function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <Router>
-        <LanguageProvider>
-          <ThemeProvider>
-            <AuthProvider>
-              <ErrorBoundary>
-                <AppContent />
-              </ErrorBoundary>
-            </AuthProvider>
-          </ThemeProvider>
-        </LanguageProvider>
-      </Router>
-    </MotionConfig>
+    <QueryClientProvider client={queryClient}>
+      <MotionConfig reducedMotion="user">
+        <Router>
+          <LanguageProvider>
+            <ThemeProvider>
+              <AuthProvider>
+                <ErrorBoundary>
+                  <AppContent />
+                </ErrorBoundary>
+              </AuthProvider>
+            </ThemeProvider>
+          </LanguageProvider>
+        </Router>
+      </MotionConfig>
+    </QueryClientProvider>
   );
 }
 

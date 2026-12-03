@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useCartStore } from '../store/useCartStore';
 import WatermarkedImage from './WatermarkedImage';
 import { cleanPharmaText, getEffectiveMrp, getEffectivePtr, getMarginPercent } from '../utils/pricing';
 
@@ -34,27 +35,15 @@ function getCartQtyForProduct(productId) {
 function ProductCard({ product, addToCart }) {
   const { t, language, translateCategory, translateDosageForm, formatCurrency } = useLanguage();
   const { isLoggedIn, user, openAuth } = useAuth();
-  const [quantity, setQuantity] = useState(() => (user ? getCartQtyForProduct(product._id) : 0));
+  const storeQty = useCartStore((s) => (user ? (s.qtyById[product._id] || 0) : 0));
+  const [quantity, setQuantity] = useState(storeQty);
   const [isAdded, setIsAdded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
-  // Keep card stepper synced with global cart updates across tabs/pages
+  // Sync instantly from Zustand cart store without parsing localStorage per card
   useEffect(() => {
-    const syncQty = () => {
-      if (!user) {
-        setQuantity(0);
-        return;
-      }
-      setQuantity(getCartQtyForProduct(product._id));
-    };
-    syncQty();
-    window.addEventListener('niyansh:cart-updated', syncQty);
-    window.addEventListener('storage', syncQty);
-    return () => {
-      window.removeEventListener('niyansh:cart-updated', syncQty);
-      window.removeEventListener('storage', syncQty);
-    };
-  }, [product._id, user]);
+    setQuantity(storeQty);
+  }, [storeQty]);
 
   const handleWhatsAppOrder = (e) => {
     e.preventDefault();
@@ -712,4 +701,4 @@ function ProductCard({ product, addToCart }) {
   );
 }
 
-export default ProductCard;
+export default React.memo(ProductCard);

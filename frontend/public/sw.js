@@ -1,13 +1,10 @@
 // Niyansh Pharma Service Worker (PWA Offline & App Shell Engine)
-const CACHE_NAME = 'niyansh-pharma-v11';
+const CACHE_NAME = 'niyansh-pharma-v12';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon.svg',
   '/logo.jpg',
-  '/logo-dark.png',
-  '/niyansh.gif'
+  '/logo-dark.png'
 ];
 
 // Install: Pre-cache core shell

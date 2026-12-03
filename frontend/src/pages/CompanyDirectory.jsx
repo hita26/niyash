@@ -8,6 +8,7 @@ import {
   Filter, Sparkles, CheckCircle2
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { queryClient } from '../utils/queryClient';
 
 function CompanyDirectory() {
   const { t } = useLanguage();
@@ -48,25 +49,50 @@ function CompanyDirectory() {
     return `https://ui-avatars.com/api/?name=${encodeURIComponent(initials || 'NP')}&background=0284c7&color=ffffff&size=120&bold=true`;
   };
 
-  // Fetch companies from backend
+  // Fetch companies from backend with 0ms TanStack Query cache hydration
   const fetchCompanies = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    try {
-      const queryParams = new URLSearchParams({
-        page,
-        limit,
-        sort: sortOrder === 'priority' ? 'newest' : sortOrder,
-      });
-      if (searchTerm.trim()) queryParams.set('search', searchTerm.trim());
-      if (selectedCategory !== 'All') queryParams.set('category', selectedCategory);
+    const queryParams = new URLSearchParams({
+      page,
+      limit,
+      sort: sortOrder === 'priority' ? 'newest' : sortOrder,
+    });
+    if (searchTerm.trim()) queryParams.set('search', searchTerm.trim());
+    if (selectedCategory !== 'All') queryParams.set('category', selectedCategory);
+    const queryStr = queryParams.toString();
 
-      const res = await fetch(`/api/companies?${queryParams.toString()}`, {
-        headers: isSilent ? { 'x-silent-request': 'true' } : {}
+    const cached = queryClient.getQueryData(['companies', queryStr]);
+    if (!isSilent && cached && cached.success) {
+      let comps = [...(cached.companies || [])];
+      if (sortOrder === 'productsDesc') {
+        comps.sort((a, b) => (b.productCount || 0) - (a.productCount || 0));
+      } else if (sortOrder === 'nameAsc') {
+        comps.sort((a, b) => a.name.localeCompare(b.name));
+      } else if (sortOrder === 'nameDesc') {
+        comps.sort((a, b) => b.name.localeCompare(a.name));
+      }
+      setCompanies(comps);
+      setTotal(cached.total || comps.length);
+      setTotalPages(cached.pages || 1);
+      setLoading(false);
+    } else if (!isSilent) {
+      setLoading(true);
+    }
+
+    try {
+      const data = await queryClient.fetchQuery({
+        queryKey: ['companies', queryStr],
+        staleTime: isSilent ? 0 : 60000,
+        queryFn: async () => {
+          const res = await fetch(`/api/companies?${queryStr}`, {
+            headers: (isSilent || cached) ? { 'x-silent-request': 'true' } : {}
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        }
       });
-      const data = await res.json();
 
       if (data.success) {
-        let comps = data.companies || [];
+        let comps = [...(data.companies || [])];
         if (sortOrder === 'productsDesc') {
           comps.sort((a, b) => (b.productCount || 0) - (a.productCount || 0));
         } else if (sortOrder === 'nameAsc') {

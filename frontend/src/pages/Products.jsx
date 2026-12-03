@@ -6,6 +6,7 @@ import SkeletonLoader from '../components/SkeletonLoader';
 import { Filter, SlidersHorizontal, ArrowUpDown, RefreshCcw, X, ChevronLeft, ChevronRight, Building2, Search } from 'lucide-react';
 import { useLiveSync, SYNC_EVENTS } from '../utils/liveSync';
 import { useLanguage } from '../context/LanguageContext';
+import { queryClient } from '../utils/queryClient';
 
 function Products({ addToCart, searchTerm, setSearchTerm }) {
   const { t, translateCategory, translateDosageForm } = useLanguage();
@@ -200,52 +201,89 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showMobileFilters]);
 
-  // Fetch products query handler with silent background refresh support
+  // Fetch products query handler with instant cache hydration + silent background refresh
   const fetchProducts = useCallback(async (isSilent = false, isRetry = false) => {
-    if (!isSilent) {
-      setLoading(true);
-      setFetchError(false);
+    const queryParams = new URLSearchParams();
+    const searchVal = searchParams.get('search') || '';
+    const catVal = searchParams.get('category') || '';
+    const brandVal = searchParams.get('brand') || '';
+    const compVal = searchParams.get('company') || '';
+    const formVal = searchParams.get('form') || '';
+    const maxPriceParam = searchParams.get('maxPrice');
+    const sortVal = searchParams.get('sort') || 'popular';
+    const pageVal = searchParams.get('page') || '1';
+
+    if (searchVal) queryParams.append('search', searchVal);
+    if (catVal) queryParams.append('category', catVal);
+    if (brandVal) queryParams.append('brand', brandVal);
+    if (compVal) queryParams.append('company', compVal);
+    if (formVal) queryParams.append('form', formVal);
+    if (maxPriceParam && parseFloat(maxPriceParam) < MAX_PRICE_LIMIT) {
+      queryParams.append('maxPrice', maxPriceParam);
     }
+    if (sortVal) queryParams.append('sort', sortVal);
+    queryParams.append('page', pageVal);
+    queryParams.append('limit', '12');
+
+    const queryStr = queryParams.toString();
+    const cacheKey = `niyansh_products_cache_${queryStr}`;
+
+    // Instant 0ms hydration from TanStack Query cache or sessionStorage before fetching
+    let hadCachedData = false;
+    if (!isSilent) {
+      const memCached = queryClient.getQueryData(['products', queryStr]);
+      if (memCached && Array.isArray(memCached.products)) {
+        setProducts(memCached.products);
+        setPages(memCached.pages || 1);
+        setTotal(memCached.total || 0);
+        setFetchError(false);
+        setLoading(false);
+        hadCachedData = true;
+      } else {
+        try {
+          const rawSess = sessionStorage.getItem(cacheKey);
+          if (rawSess) {
+            const parsed = JSON.parse(rawSess);
+            if (Array.isArray(parsed.products) && parsed.products.length > 0) {
+              setProducts(parsed.products);
+              setPages(parsed.pages || 1);
+              setTotal(parsed.total || 0);
+              setFetchError(false);
+              setLoading(false);
+              hadCachedData = true;
+            }
+          }
+        } catch (_) {}
+      }
+      if (!hadCachedData) {
+        setLoading(true);
+        setFetchError(false);
+      }
+    }
+
     try {
-      const queryParams = new URLSearchParams();
-      const searchVal = searchParams.get('search') || '';
-      const catVal = searchParams.get('category') || '';
-      const brandVal = searchParams.get('brand') || '';
-      const compVal = searchParams.get('company') || '';
-      const formVal = searchParams.get('form') || '';
-      const maxPriceParam = searchParams.get('maxPrice');
-      const sortVal = searchParams.get('sort') || 'popular';
-      const pageVal = searchParams.get('page') || '1';
-
-      if (searchVal) queryParams.append('search', searchVal);
-      if (catVal) queryParams.append('category', catVal);
-      if (brandVal) queryParams.append('brand', brandVal);
-      if (compVal) queryParams.append('company', compVal);
-      if (formVal) queryParams.append('form', formVal);
-      if (maxPriceParam && parseFloat(maxPriceParam) < MAX_PRICE_LIMIT) {
-        queryParams.append('maxPrice', maxPriceParam);
-      }
-      if (sortVal) queryParams.append('sort', sortVal);
-      queryParams.append('page', pageVal);
-      queryParams.append('limit', '12');
-
-      const cacheKey = `niyansh_products_cache_${queryParams.toString()}`;
-      const response = await fetch(`/api/products?${queryParams.toString()}`, {
-        headers: isSilent ? { 'x-silent-request': 'true' } : {}
+      const data = await queryClient.fetchQuery({
+        queryKey: ['products', queryStr],
+        staleTime: isSilent ? 0 : 45000,
+        queryFn: async () => {
+          const response = await fetch(`/api/products?${queryStr}`, {
+            headers: (isSilent || hadCachedData) ? { 'x-silent-request': 'true' } : {}
+          });
+          if (!response.ok) throw new Error(`Failed to fetch products (${response.status})`);
+          const json = await response.json();
+          if (!json || !Array.isArray(json.products)) {
+            throw new Error('Invalid products payload');
+          }
+          return json;
+        }
       });
-      if (!response.ok) throw new Error(`Failed to fetch products (${response.status})`);
-      
-      const data = await response.json();
-      if (!data || !Array.isArray(data.products)) {
-        throw new Error('Invalid products payload');
-      }
 
       setProducts(data.products);
       setPages(data.pages || 1);
       setTotal(data.total || 0);
       setFetchError(false);
 
-      // Persist last good catalog page in sessionStorage for instant resilience on transient network errors
+      // Persist catalog page in sessionStorage for instant reload resilience
       if (data.products.length > 0 && pageVal === '1' && !searchVal) {
         try {
           sessionStorage.setItem(cacheKey, JSON.stringify({
@@ -257,44 +295,11 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
       }
     } catch (error) {
       console.error('Error fetching products:', error);
-      // Restore cached page if available before showing an error state
-      try {
-        const queryParams = new URLSearchParams();
-        const searchVal = searchParams.get('search') || '';
-        const catVal = searchParams.get('category') || '';
-        const brandVal = searchParams.get('brand') || '';
-        const compVal = searchParams.get('company') || '';
-        const formVal = searchParams.get('form') || '';
-        const maxPriceParam = searchParams.get('maxPrice');
-        const sortVal = searchParams.get('sort') || 'popular';
-        const pageVal = searchParams.get('page') || '1';
-        if (searchVal) queryParams.append('search', searchVal);
-        if (catVal) queryParams.append('category', catVal);
-        if (brandVal) queryParams.append('brand', brandVal);
-        if (compVal) queryParams.append('company', compVal);
-        if (formVal) queryParams.append('form', formVal);
-        if (maxPriceParam && parseFloat(maxPriceParam) < MAX_PRICE_LIMIT) {
-          queryParams.append('maxPrice', maxPriceParam);
-        }
-        if (sortVal) queryParams.append('sort', sortVal);
-        queryParams.append('page', pageVal);
-        queryParams.append('limit', '12');
-        const cachedRaw = sessionStorage.getItem(`niyansh_products_cache_${queryParams.toString()}`);
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw);
-          if (Array.isArray(cached.products) && cached.products.length > 0) {
-            setProducts(cached.products);
-            setPages(cached.pages || 1);
-            setTotal(cached.total || 0);
-          }
-        }
-      } catch (_) {}
-
-      if (!isSilent) {
+      if (!isSilent && !hadCachedData) {
         setFetchError(true);
       }
       // Auto-recover once on cold boot or network lag
-      if (!isSilent && !isRetry) {
+      if (!isSilent && !isRetry && !hadCachedData) {
         setTimeout(() => fetchProducts(false, true), 1200);
       }
     } finally {

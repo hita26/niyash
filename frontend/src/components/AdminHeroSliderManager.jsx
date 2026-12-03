@@ -16,6 +16,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { broadcastLiveEvent, SYNC_EVENTS } from '../utils/liveSync';
+import { setCachedBanners } from '../utils/settingsCache';
 
 const DEFAULT_SLIDES = [
   {
@@ -102,11 +103,12 @@ export default function AdminHeroSliderManager({ token, showToast }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetch('/api/settings/banners', { headers: { 'x-silent-request': 'true' } })
+    fetch('/api/settings/banners', { cache: 'no-store', headers: { 'x-silent-request': 'true' } })
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;
         if (data?.success && data.banners) {
+          setCachedBanners(data.banners);
           setBannersMeta(data.banners);
           setSlides(
             Array.isArray(data.banners.heroSlides)
@@ -256,6 +258,7 @@ export default function AdminHeroSliderManager({ token, showToast }) {
         if (Array.isArray(data.banners?.heroSlides)) {
           setSlides(data.banners.heroSlides);
           setBannersMeta(data.banners);
+          setCachedBanners(data.banners);
         }
         setHasUnsavedChanges(false);
         broadcastLiveEvent(SYNC_EVENTS.SETTINGS_UPDATED, { source: 'hero-slider' });

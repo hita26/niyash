@@ -22,11 +22,12 @@ import { useLanguage } from '../context/LanguageContext';
 import PharmaMoleculesCanvas from '../components/PharmaMoleculesCanvas';
 import AnimatedCounter from '../components/AnimatedCounter';
 import useScrollReveal from '../hooks/useScrollReveal';
+import { getCachedBanners, setCachedBanners, DEFAULT_ABOUT_HERO_BG } from '../utils/settingsCache';
 
 function About() {
   const { t, language } = useLanguage();
   useScrollReveal();
-  const [heroImage, setHeroImage] = useState('https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1600&q=80');
+  const [heroImage, setHeroImage] = useState(() => getCachedBanners()?.aboutHeroImage || '');
   const [liveProductsCount, setLiveProductsCount] = useState(500);
   const [liveCompaniesCount, setLiveCompaniesCount] = useState(15);
   const [brandsList, setBrandsList] = useState([
@@ -36,14 +37,20 @@ function About() {
   ]);
 
   useEffect(() => {
-    fetch('/api/settings/banners')
+    fetch('/api/settings/banners', { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
-        if (data.success && data.banners?.aboutHeroImage) {
-          setHeroImage(data.banners.aboutHeroImage);
+        if (data.success && data.banners) {
+          setCachedBanners(data.banners);
+          setHeroImage(data.banners.aboutHeroImage || DEFAULT_ABOUT_HERO_BG);
+        } else {
+          setHeroImage((prev) => prev || DEFAULT_ABOUT_HERO_BG);
         }
       })
-      .catch(err => console.warn('Could not fetch banner settings:', err));
+      .catch(err => {
+        console.warn('Could not fetch banner settings:', err);
+        setHeroImage((prev) => prev || DEFAULT_ABOUT_HERO_BG);
+      });
 
     fetch('/api/products?limit=1')
       .then(res => res.json())
@@ -178,7 +185,9 @@ function About() {
       
       {/* Hero Section */}
       <section style={{
-        background: `linear-gradient(135deg, rgba(12, 61, 108, 0.95), rgba(27, 117, 188, 0.88)), url("${heroImage}")`,
+        background: heroImage
+          ? `linear-gradient(135deg, rgba(12, 61, 108, 0.95), rgba(27, 117, 188, 0.88)), url("${heroImage}")`
+          : 'linear-gradient(135deg, rgba(12, 61, 108, 0.98), rgba(27, 117, 188, 0.92))',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         color: '#ffffff',

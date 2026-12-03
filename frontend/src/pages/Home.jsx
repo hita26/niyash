@@ -11,90 +11,102 @@ import HeroSlider from '../components/HeroSlider';
 import ErrorBoundary from '../components/ErrorBoundary';
 import useScrollReveal from '../hooks/useScrollReveal';
 import { useLiveSync, SYNC_EVENTS } from '../utils/liveSync';
+import {
+  getCachedBanners,
+  setCachedBanners,
+  getCachedHomeContent,
+  setCachedHomeContent,
+  DEFAULT_HERO_BG,
+  DEFAULT_HERO_SLIDES
+} from '../utils/settingsCache';
 
 function Home({ addToCart }) {
   const { t, language } = useLanguage();
   const navigate = useNavigate();
   useScrollReveal();
-  const [heroSearch, setHeroSearch] = useState('');
-  const [liveProductsCount, setLiveProductsCount] = useState(500);
-  const [liveCompaniesCount, setLiveCompaniesCount] = useState(15);
+  const initialBanners = useMemo(() => getCachedBanners(), []);
+  const initialHome = useMemo(() => getCachedHomeContent(), []);
 
-  // Dynamic Banners & Home Content Settings
-  const [heroBgImage, setHeroBgImage] = useState('https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=1600&q=80');
-  const [heroSlides, setHeroSlides] = useState([
-    {
-      id: 'default-slide-1',
-      image: '/banners/hero-banner-2.jpg',
-      badge: 'WHO-GMP CERTIFIED SUPPLY',
-      title: 'Genuine Formulations & Critical Care',
-      subtitle: 'Direct wholesale distribution across Rajkot & Gujarat with verified batch compliance.',
-      ctaText: 'Browse Catalog',
-      ctaLink: '/products',
-      fitMode: 'fit',
-      enabled: true
-    },
-    {
-      id: 'default-slide-2',
-      image: '/banners/hero-banner-3.jpg',
-      badge: 'HIGH-MARGIN B2B SCHEMES',
-      title: '10+1 & 15+2 Chemist Bonus Deals',
-      subtitle: 'Order fast at direct PTR rates with same-day cold-chain dispatch.',
-      ctaText: 'Open Quick Order',
-      ctaLink: '/quick-order',
-      fitMode: 'fit',
-      enabled: true
-    }
-  ]);
-  const [brandsList, setBrandsList] = useState([
-    'Abbott', 'Alkem', 'Aristo', 'Biochem', 'Cipla', 'Daxia Healthcare', 'Dr. Morepen',
-    'Glenmark', 'Healing Pharma', 'Intas', 'Ipca', 'Leeford Healthcare',
-    'Lupin', 'Macleods', 'Mankind', 'Sun Pharma', 'Torrent', 'Troikaa Pharmaceuticals', 'Zydus Cadila'
-  ]);
-  const [dynamicCategories, setDynamicCategories] = useState([
-    {
-      name: 'Pharma Products',
-      title: t('categories.pharmaTitle', 'Pharma Medicines'),
-      desc: t('categories.pharmaDesc', 'Tablets, Capsules, Syrups, Ointments & more.'),
-      image: '/pharma-products.jpg',
-      link: '/products?category=Pharma Products'
-    },
-    {
-      name: 'OTC Products',
-      title: t('categories.otcTitle', 'OTC Products'),
-      desc: t('categories.otcDesc', 'Over-the-counter medicines & wellness supplies.'),
-      image: '/otc-products.jpg',
-      link: '/products?category=OTC Products'
-    },
-    {
-      name: 'Injectables',
-      title: t('categories.injectablesTitle', 'Injectables'),
-      desc: t('categories.injectablesDesc', 'Critical care vials, ampoules, and IV infusions.'),
-      image: '/injectables.jpg',
-      link: '/products?category=Injectables'
-    },
-    {
-      name: 'Surgical & Medical Supplies',
-      title: t('categories.surgicalTitle', 'Surgical & Medical'),
-      desc: t('categories.surgicalDesc', 'Gloves, syringes, needles, dressings & consumables.'),
-      image: '/surgical-supplies.jpg',
-      link: '/products?category=Surgical %26 Medical Supplies'
-    }
-  ]);
+  const [heroSearch, setHeroSearch] = useState('');
+  const [liveProductsCount, setLiveProductsCount] = useState(initialHome?.liveProductsCount || 500);
+  const [liveCompaniesCount, setLiveCompaniesCount] = useState(initialHome?.liveCompaniesCount || 15);
+  const [isBannerLoading, setIsBannerLoading] = useState(!Array.isArray(initialBanners?.heroSlides));
+
+  // Dynamic Banners & Home Content Settings (hydrated immediately from cache so custom photos never flash defaults on reload)
+  const [heroBgImage, setHeroBgImage] = useState(initialBanners?.homeHeroImage || '');
+  const [heroSlides, setHeroSlides] = useState(
+    Array.isArray(initialBanners?.heroSlides) ? initialBanners.heroSlides : []
+  );
+  const [brandsList, setBrandsList] = useState(
+    Array.isArray(initialHome?.brands) && initialHome.brands.length > 0
+      ? initialHome.brands
+      : [
+          'Abbott', 'Alkem', 'Aristo', 'Biochem', 'Cipla', 'Daxia Healthcare', 'Dr. Morepen',
+          'Glenmark', 'Healing Pharma', 'Intas', 'Ipca', 'Leeford Healthcare',
+          'Lupin', 'Macleods', 'Mankind', 'Sun Pharma', 'Torrent', 'Troikaa Pharmaceuticals', 'Zydus Cadila'
+        ]
+  );
+  const [dynamicCategories, setDynamicCategories] = useState(
+    Array.isArray(initialHome?.categories) && initialHome.categories.length > 0
+      ? initialHome.categories
+      : [
+          {
+            name: 'Pharma Products',
+            title: t('categories.pharmaTitle', 'Pharma Medicines'),
+            desc: t('categories.pharmaDesc', 'Tablets, Capsules, Syrups, Ointments & more.'),
+            image: '/pharma-products.jpg',
+            link: '/products?category=Pharma Products'
+          },
+          {
+            name: 'OTC Products',
+            title: t('categories.otcTitle', 'OTC Products'),
+            desc: t('categories.otcDesc', 'Over-the-counter medicines & wellness supplies.'),
+            image: '/otc-products.jpg',
+            link: '/products?category=OTC Products'
+          },
+          {
+            name: 'Injectables',
+            title: t('categories.injectablesTitle', 'Injectables'),
+            desc: t('categories.injectablesDesc', 'Critical care vials, ampoules, and IV infusions.'),
+            image: '/injectables.jpg',
+            link: '/products?category=Injectables'
+          },
+          {
+            name: 'Surgical & Medical Supplies',
+            title: t('categories.surgicalTitle', 'Surgical & Medical'),
+            desc: t('categories.surgicalDesc', 'Gloves, syringes, needles, dressings & consumables.'),
+            image: '/surgical-supplies.jpg',
+            link: '/products?category=Surgical %26 Medical Supplies'
+          }
+        ]
+  );
 
   const fetchBrandsAndStats = useCallback(() => {
-    // 1. Fetch dynamic banners & admin-configured Hero Slider slides
-    fetch('/api/settings/banners')
+    // 1. Fetch dynamic banners & admin-configured Hero Slider slides (always bypass HTTP cache)
+    fetch('/api/settings/banners', { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
-        if (data.success && data.banners?.homeHeroImage) {
-          setHeroBgImage(data.banners.homeHeroImage);
-        }
-        if (data.success && Array.isArray(data.banners?.heroSlides)) {
-          setHeroSlides(data.banners.heroSlides);
+        if (data.success && data.banners) {
+          setCachedBanners(data.banners);
+          setHeroBgImage(data.banners.homeHeroImage || DEFAULT_HERO_BG);
+          setHeroSlides(
+            Array.isArray(data.banners.heroSlides)
+              ? data.banners.heroSlides
+              : DEFAULT_HERO_SLIDES
+          );
+        } else {
+          setHeroBgImage((prev) => prev || DEFAULT_HERO_BG);
+          setHeroSlides((prev) => (prev.length > 0 ? prev : DEFAULT_HERO_SLIDES));
         }
       })
-      .catch(err => console.warn('Could not load banner settings:', err));
+      .catch(err => {
+        console.warn('Could not load banner settings:', err);
+        setHeroBgImage((prev) => prev || DEFAULT_HERO_BG);
+        setHeroSlides((prev) => (prev.length > 0 ? prev : DEFAULT_HERO_SLIDES));
+      })
+      .finally(() => {
+        setIsBannerLoading(false);
+      });
 
     // 2. Fetch dynamic home brands & categories from settings + filters + companies + total count
     Promise.allSettled([
@@ -182,6 +194,25 @@ function Home({ addToCart }) {
       const mergedBrands = Array.from(brandMap.values()).filter(Boolean).sort((a, b) => a.localeCompare(b));
       if (mergedBrands.length > 0) {
         setBrandsList(mergedBrands);
+      }
+
+      const nextCategories = (settingsRes.status === 'fulfilled' && settingsRes.value.success && Array.isArray(settingsRes.value.categories) && settingsRes.value.categories.length > 0)
+        ? settingsRes.value.categories
+        : undefined;
+      const nextProdCount = (countRes.status === 'fulfilled' && countRes.value.success && typeof countRes.value.total === 'number')
+        ? countRes.value.total
+        : undefined;
+      const nextCompCount = (filtersRes.status === 'fulfilled' && filtersRes.value.success && Array.isArray(filtersRes.value.companies) && filtersRes.value.companies.length > 0)
+        ? filtersRes.value.companies.length
+        : undefined;
+
+      if (mergedBrands.length > 0 || nextCategories || nextProdCount || nextCompCount) {
+        setCachedHomeContent({
+          brands: mergedBrands.length > 0 ? mergedBrands : undefined,
+          categories: nextCategories,
+          liveProductsCount: nextProdCount,
+          liveCompaniesCount: nextCompCount
+        });
       }
     }).catch(err => console.warn('Dynamic brands sync error:', err));
   }, []);
@@ -307,7 +338,9 @@ function Home({ addToCart }) {
       
       {/* Hero Banner Section with Floating Molecular Particles */}
       <section className="home-hero-section" style={{
-        background: `linear-gradient(135deg, rgba(10, 48, 86, 0.96), rgba(20, 83, 138, 0.91)), url("${heroBgImage}")`,
+        background: heroBgImage
+          ? `linear-gradient(135deg, rgba(10, 48, 86, 0.96), rgba(20, 83, 138, 0.91)), url("${heroBgImage}")`
+          : 'linear-gradient(135deg, rgba(10, 48, 86, 0.98), rgba(20, 83, 138, 0.94))',
         backgroundSize: 'cover', backgroundPosition: 'center', color: '#ffffff',
         padding: 'clamp(26px, 4.2vw, 44px) 0 clamp(30px, 4.8vw, 50px) 0', position: 'relative', overflow: 'hidden'
       }}>
@@ -420,7 +453,7 @@ function Home({ addToCart }) {
 
       {/* Admin-Managed Adaptive Crop-Free Hero Slider */}
       <ErrorBoundary fallback={null}>
-        <HeroSlider slides={heroSlides} />
+        <HeroSlider slides={heroSlides} loading={isBannerLoading} />
       </ErrorBoundary>
 
       {/* Shop By Category Section */}

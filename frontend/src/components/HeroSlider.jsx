@@ -4,7 +4,7 @@ import useEmblaCarousel from 'embla-carousel-react';
 import Autoplay from 'embla-carousel-autoplay';
 import { ChevronLeft, ChevronRight, ArrowRight, Sparkles } from 'lucide-react';
 
-export default function HeroSlider({ slides = [] }) {
+export default function HeroSlider({ slides = [], loading = false }) {
   const activeSlides = useMemo(
     () => (Array.isArray(slides) ? slides.filter((s) => s && s.enabled !== false && typeof s.image === 'string' && s.image.trim().length > 0) : []),
     [slides]
@@ -55,6 +55,18 @@ export default function HeroSlider({ slides = [] }) {
       }
     } catch (_) {}
   }, [emblaApi, activeSlides.length]);
+
+  if (loading && activeSlides.length === 0) {
+    return (
+      <section className="np-hero-slider-section" aria-label="Loading Featured Promotional Banners">
+        <div className="container">
+          <div className="np-hero-slider-shell">
+            <div className="np-embla-slide skeleton-shimmer" style={{ backgroundColor: '#0c3d6c', opacity: 0.85 }} />
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (activeSlides.length === 0) return null;
 

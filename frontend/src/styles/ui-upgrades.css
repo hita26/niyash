@@ -521,3 +521,17 @@
     height: 32px;
   }
 }
+
+/* ==========================================
+   RENDER & SCROLL SMOOTHNESS OPTIMIZATIONS
+   ========================================== */
+footer,
+.brands-marquee-wrap {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 360px;
+}
+
+.sidebar-body,
+.np-cmdk-list {
+  overscroll-behavior-y: contain;
+}

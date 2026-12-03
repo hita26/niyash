@@ -422,12 +422,12 @@ function ProductDetail({ addToCart }) {
                   </span>
                 )}
                 {product.sku && (
-                  <span style={{ fontSize: '0.78rem', color: '#64748b', backgroundColor: '#f1f5f9', padding: '4px 10px', borderRadius: '15px', fontWeight: '600' }}>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-medium)', backgroundColor: 'var(--bg-surface-alt)', border: '1px solid var(--border-light)', padding: '4px 10px', borderRadius: '15px', fontWeight: '700' }}>
                     SKU: {product.sku}
                   </span>
                 )}
                 {product.form && (
-                  <span style={{ fontSize: '0.78rem', color: '#0369a1', backgroundColor: '#e0f2fe', padding: '4px 10px', borderRadius: '15px', fontWeight: '600' }}>
+                  <span style={{ fontSize: '0.78rem', color: '#0284c7', backgroundColor: 'rgba(2, 132, 199, 0.12)', border: '1px solid rgba(2, 132, 199, 0.25)', padding: '4px 10px', borderRadius: '15px', fontWeight: '700' }}>
                     {product.form}
                   </span>
                 )}

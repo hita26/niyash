@@ -221,14 +221,15 @@ function Home({ addToCart }) {
     fetchBrandsAndStats();
   }, [fetchBrandsAndStats]);
 
-  // Real-time live sync across admin changes
+  // Real-time live sync across admin changes & mobile pull-to-refresh
   useLiveSync((event) => {
     if (
       event.type === SYNC_EVENTS.SETTINGS_UPDATED ||
       event.type === SYNC_EVENTS.COMPANY_MUTATED ||
       event.type === SYNC_EVENTS.PRODUCT_CREATED ||
       event.type === SYNC_EVENTS.PRODUCT_BULK_IMPORTED ||
-      event.type === SYNC_EVENTS.PRODUCT_DELETED
+      event.type === SYNC_EVENTS.PRODUCT_DELETED ||
+      (event.type === 'TAB_FOCUSED_REVALIDATE' && event.payload?.source === 'pull-to-refresh')
     ) {
       fetchBrandsAndStats();
     }

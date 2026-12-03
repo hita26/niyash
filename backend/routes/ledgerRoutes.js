@@ -1,7 +1,146 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Ledger = require('../models/Ledger');
+const Order = require('../models/Order');
 const { protect, optionalProtect, adminOnly, checkPermission } = require('../middleware/authMiddleware');
+const { logAuditEvent } = require('../utils/auditLogger');
+
+const round2 = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
+const ALLOWED_METHODS = ['UPI', 'Card', 'NetBanking', 'NEFT', 'RTGS', 'Bank Transfer', 'Cheque', 'Cash'];
+const PENDING_STATUSES = ['Pending Verification', 'In Clearing'];
+
+// Compute total uncleared amount waiting for bank confirmation / cheque clearing
+const computePendingClearanceTotal = (ledger) => {
+  return round2(
+    (ledger?.payments || [])
+      .filter((p) => PENDING_STATUSES.includes(p.status))
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  );
+};
+
+// Apply cleared payment amount FIFO (or targeted invoice first) and update ledger totals
+const applyPaymentToLedgerFIFO = (ledger, payAmount, targetInvoiceNumber = '') => {
+  let remainingPayment = round2(payAmount);
+  const invoices = ledger.invoices || [];
+
+  // 1. Apply to targeted invoice first if specified
+  if (targetInvoiceNumber) {
+    const targetInv = invoices.find(
+      (inv) => inv.invoiceNumber === targetInvoiceNumber && (inv.balance || 0) > 0
+    );
+    if (targetInv && remainingPayment > 0) {
+      const unpaid = round2(targetInv.balance);
+      const deduct = Math.min(unpaid, remainingPayment);
+      targetInv.paidAmount = round2((targetInv.paidAmount || 0) + deduct);
+      targetInv.balance = round2(unpaid - deduct);
+      targetInv.status = targetInv.balance <= 0 ? 'Paid' : 'Partial';
+      remainingPayment = round2(remainingPayment - deduct);
+    }
+  }
+
+  // 2. Apply any remaining amount FIFO by invoice date ascending
+  invoices.sort((a, b) => new Date(a.date) - new Date(b.date));
+  for (const inv of invoices) {
+    if ((inv.balance || 0) > 0 && remainingPayment > 0) {
+      const unpaid = round2(inv.balance);
+      const deduct = Math.min(unpaid, remainingPayment);
+      inv.paidAmount = round2((inv.paidAmount || 0) + deduct);
+      inv.balance = round2(unpaid - deduct);
+      inv.status = inv.balance <= 0 ? 'Paid' : 'Partial';
+      remainingPayment = round2(remainingPayment - deduct);
+      if (remainingPayment <= 0) break;
+    }
+  }
+
+  ledger.totalPaid = round2((ledger.totalPaid || 0) + payAmount);
+
+  if (invoices.length > 0) {
+    const sumInvoiceBalances = invoices.reduce((acc, inv) => acc + (inv.balance || 0), 0);
+    ledger.outstandingBalance = Math.max(0, round2(sumInvoiceBalances));
+  } else {
+    ledger.outstandingBalance = Math.max(0, round2((ledger.outstandingBalance || 0) - payAmount));
+  }
+};
+
+// Reverse a previously cleared payment (e.g., if a cheque bounced after tentative clearing)
+const reversePaymentFromLedger = (ledger, payAmount, targetInvoiceNumber = '') => {
+  let remainingReverse = round2(payAmount);
+  const invoices = ledger.invoices || [];
+
+  if (targetInvoiceNumber) {
+    const targetInv = invoices.find(
+      (inv) => inv.invoiceNumber === targetInvoiceNumber && (inv.paidAmount || 0) > 0
+    );
+    if (targetInv && remainingReverse > 0) {
+      const paid = round2(targetInv.paidAmount);
+      const restore = Math.min(paid, remainingReverse);
+      targetInv.paidAmount = round2(paid - restore);
+      targetInv.balance = round2((targetInv.balance || 0) + restore);
+      targetInv.status = targetInv.paidAmount > 0 ? 'Partial' : 'Pending';
+      remainingReverse = round2(remainingReverse - restore);
+    }
+  }
+
+  // Reverse newest paid invoices first (LIFO reversal)
+  const descInvoices = [...invoices].sort((a, b) => new Date(b.date) - new Date(a.date));
+  for (const inv of descInvoices) {
+    if ((inv.paidAmount || 0) > 0 && remainingReverse > 0) {
+      const paid = round2(inv.paidAmount);
+      const restore = Math.min(paid, remainingReverse);
+      inv.paidAmount = round2(paid - restore);
+      inv.balance = round2((inv.balance || 0) + restore);
+      inv.status = inv.paidAmount > 0 ? 'Partial' : 'Pending';
+      remainingReverse = round2(remainingReverse - restore);
+      if (remainingReverse <= 0) break;
+    }
+  }
+
+  ledger.totalPaid = Math.max(0, round2((ledger.totalPaid || 0) - payAmount));
+
+  if (invoices.length > 0) {
+    const sumInvoiceBalances = invoices.reduce((acc, inv) => acc + (inv.balance || 0), 0);
+    ledger.outstandingBalance = Math.max(0, round2(sumInvoiceBalances));
+  } else {
+    ledger.outstandingBalance = round2((ledger.outstandingBalance || 0) + payAmount);
+  }
+};
+
+// Keep Order paymentStatus synchronized when invoiceNumber or transactionRef maps to an Order
+const syncLinkedOrderPaymentStatus = async ({ invoiceNumber, transactionRef, retailerMobile, nextStatus, paidDelta = 0 }) => {
+  try {
+    let order = null;
+    if (invoiceNumber) {
+      order = await Order.findOne({ orderNumber: invoiceNumber });
+    }
+    if (!order && transactionRef && retailerMobile) {
+      order = await Order.findOne({ retailerMobile, paymentRef: transactionRef }).sort({ createdAt: -1 });
+    }
+    if (!order) return null;
+
+    if (paidDelta !== 0) {
+      order.paidAmount = Math.max(0, Math.min(order.grandTotal, round2((order.paidAmount || 0) + paidDelta)));
+    }
+    if (nextStatus === 'Cleared') {
+      order.paymentStatus = order.paidAmount >= order.grandTotal ? 'Paid' : order.paidAmount > 0 ? 'Partially Paid' : 'Paid';
+      if (order.paymentStatus === 'Paid' && order.paidAmount === 0) {
+        order.paidAmount = order.grandTotal;
+      }
+    } else if (nextStatus === 'Bounced') {
+      order.paymentStatus = 'Bounced';
+    } else if (nextStatus === 'Rejected') {
+      order.paymentStatus = order.paidAmount > 0 ? 'Partially Paid' : 'Pending';
+    } else if (nextStatus) {
+      order.paymentStatus = nextStatus;
+    }
+    await order.save();
+    return order;
+  } catch (err) {
+    console.warn('Order payment sync skipped:', err.message);
+    return null;
+  }
+};
 
 // Helper to escape special regex characters
 const escapeRegex = (str) => {
@@ -62,6 +201,8 @@ const buildStatementText = (ledger) => {
     )
     .join('\n');
 
+  const pendingClearing = computePendingClearanceTotal(ledger);
+  const pendingLine = pendingClearing > 0 ? `\n• Cheques / UTR In Clearing: ₹${formatINR(pendingClearing)}` : '';
   const upiLink = `upi://pay?pa=9909923130@kotak&pn=NIYANSH%20PHARMA&am=${ledger.outstandingBalance || 0}&cu=INR&tn=Ledger%20Settlement`;
 
   const text = `📊 *STATEMENT OF ACCOUNT - NIYANSH PHARMA*
@@ -72,7 +213,7 @@ const buildStatementText = (ledger) => {
 
 *ACCOUNT SUMMARY:*
 • Total Invoices: ${(ledger.invoices || []).length} (₹${formatINR(ledger.totalBilled)})
-• Total Paid: ₹${formatINR(ledger.totalPaid)}
+• Total Cleared Paid: ₹${formatINR(ledger.totalPaid)}${pendingLine}
 • *Outstanding Balance: ₹${formatINR(ledger.outstandingBalance)}*
 • Credit Limit: ₹${formatINR(ledger.creditLimit)}
 • Available Credit: ₹${formatINR(Math.max(0, (ledger.creditLimit || 100000) - (ledger.outstandingBalance || 0)))}${overdueWarning}
@@ -95,6 +236,24 @@ const buildWhatsAppUrl = (mobile, message) => {
   const cleanPhone = cleanMobileDigits(mobile) || '9316566894';
   const targetPhone = '91' + cleanPhone;
   return `https://api.whatsapp.com/send?phone=${targetPhone}&text=${encodeURIComponent(message)}`;
+};
+
+// Helper to serialize ledger consistently with sorted invoices, sorted payments & pendingClearanceAmount
+const serializeLedger = (ledger) => {
+  const obj = typeof ledger.toObject === 'function' ? ledger.toObject() : ledger;
+  const sortedInvoices = [...(obj.invoices || [])].sort(
+    (a, b) => new Date(b.date) - new Date(a.date)
+  );
+  const sortedPayments = [...(obj.payments || [])]
+    .map((p) => ({ ...p, status: p.status || 'Cleared' }))
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  return {
+    ...obj,
+    invoices: sortedInvoices,
+    payments: sortedPayments,
+    pendingClearanceAmount: computePendingClearanceTotal(obj),
+  };
 };
 
 // @desc    Get all retailer ledgers (for Admin dashboard)
@@ -126,7 +285,7 @@ router.get('/', protect, adminOnly, checkPermission('canManageLedgers'), async (
 
     res.json({
       success: true,
-      ledgers,
+      ledgers: ledgers.map(serializeLedger),
       total,
       page: parseInt(page, 10),
       pages: Math.ceil(total / parseInt(limit, 10)),
@@ -137,7 +296,94 @@ router.get('/', protect, adminOnly, checkPermission('canManageLedgers'), async (
   }
 });
 
-// @desc    Record payment transaction and deduct from oldest unpaid/partial invoices
+// @desc    Get all payments pending verification / cheque clearing across ledgers (Admin Queue)
+// @route   GET /api/ledger/pending-payments
+// @access  Private / Admin with canManageLedgers
+router.get('/pending-payments', protect, adminOnly, checkPermission('canManageLedgers'), async (req, res) => {
+  try {
+    const { scope = 'pending' } = req.query; // 'pending' | 'bounced' | 'all'
+    const ledgers = await Ledger.find({ 'payments.0': { $exists: true } }).select(
+      'retailerMobile shopName gstin outstandingBalance creditLimit isBillingHold holdReason payments'
+    );
+
+    const items = [];
+    let pendingVerificationCount = 0;
+    let inClearingCount = 0;
+    let bouncedCount = 0;
+    let totalPendingAmount = 0;
+
+    for (const ledger of ledgers) {
+      for (const pmt of ledger.payments || []) {
+        const st = pmt.status || 'Cleared';
+        if (st === 'Pending Verification') {
+          pendingVerificationCount += 1;
+          totalPendingAmount = round2(totalPendingAmount + (pmt.amount || 0));
+        } else if (st === 'In Clearing') {
+          inClearingCount += 1;
+          totalPendingAmount = round2(totalPendingAmount + (pmt.amount || 0));
+        } else if (st === 'Bounced') {
+          bouncedCount += 1;
+        }
+
+        const include =
+          scope === 'all'
+            ? st !== 'Cleared'
+            : scope === 'bounced'
+            ? st === 'Bounced' || st === 'Rejected'
+            : PENDING_STATUSES.includes(st);
+
+        if (include) {
+          items.push({
+            _id: pmt._id,
+            paymentId: pmt.paymentId,
+            date: pmt.date,
+            amount: pmt.amount,
+            method: pmt.method,
+            status: st,
+            transactionRef: pmt.transactionRef || '',
+            bankName: pmt.bankName || '',
+            ifscCode: pmt.ifscCode || '',
+            chequeDate: pmt.chequeDate || null,
+            isPdc: Boolean(pmt.isPdc),
+            invoiceNumber: pmt.invoiceNumber || '',
+            proofUrl: pmt.proofUrl || '',
+            submittedBy: pmt.submittedBy || 'retailer',
+            verifiedBy: pmt.verifiedBy || '',
+            verifiedAt: pmt.verifiedAt || null,
+            rejectionReason: pmt.rejectionReason || '',
+            bounceFee: pmt.bounceFee || 0,
+            notes: pmt.notes || '',
+            retailerMobile: ledger.retailerMobile,
+            shopName: ledger.shopName,
+            gstin: ledger.gstin || '',
+            outstandingBalance: ledger.outstandingBalance || 0,
+            creditLimit: ledger.creditLimit || 100000,
+            isBillingHold: Boolean(ledger.isBillingHold),
+          });
+        }
+      }
+    }
+
+    items.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    res.json({
+      success: true,
+      items,
+      summary: {
+        pendingVerificationCount,
+        inClearingCount,
+        bouncedCount,
+        totalPendingCount: pendingVerificationCount + inClearingCount,
+        totalPendingAmount,
+      },
+    });
+  } catch (error) {
+    console.error('Fetch pending payments error:', error);
+    res.status(500).json({ message: 'Server error fetching pending verification queue', error: error.message });
+  }
+});
+
+// @desc    Record payment transaction (Zero-Fake-Payment B2B Flow: retailer submissions enter verification queue; admin entries can clear directly)
 // @route   POST /api/ledger/payment
 // @access  Optional Protect
 router.post('/payment', optionalProtect, async (req, res) => {
@@ -149,32 +395,89 @@ router.post('/payment', optionalProtect, async (req, res) => {
       amount,
       method = 'UPI',
       transactionRef = '',
+      bankName = '',
+      ifscCode = '',
+      chequeDate = null,
+      isPdc = false,
+      invoiceNumber = '',
+      proofUrl = '',
       notes = '',
       date,
+      status: requestedStatus,
     } = req.body;
 
-    const targetMobile = (retailerMobile || mobile || '').toString().replace(/\D/g, '');
+    const targetMobile = (retailerMobile || mobile || '').toString().replace(/\D/g, '').slice(-10);
     if (!targetMobile || targetMobile.length !== 10) {
       return res.status(400).json({ message: 'Retailer mobile number must contain exactly 10 numeric digits' });
     }
 
+    const isAdminActor = Boolean(
+      req.user && (req.user.role === 'admin' || req.user.role === 'superadmin')
+    );
+
     // Authorization guard: if authenticated as a non-admin, can only apply payments to their own mobile account
-    if (req.user && req.user.role !== 'admin' && req.user.role !== 'superadmin') {
+    if (req.user && !isAdminActor) {
       const userMobile = (req.user.phone || '').replace(/\D/g, '').slice(-10);
       if (userMobile && targetMobile !== userMobile) {
         return res.status(403).json({ message: 'You are not authorized to record payments for another retailer account' });
       }
     }
 
-    const payAmount = parseFloat(amount);
+    const payAmount = round2(parseFloat(amount));
     if (isNaN(payAmount) || payAmount <= 0) {
       return res.status(400).json({ message: 'Valid positive payment amount is required' });
+    }
+
+    const normalizedMethod = ALLOWED_METHODS.includes(method)
+      ? method
+      : method === 'Cheque / PDC'
+      ? 'Cheque'
+      : method === 'NEFT / RTGS'
+      ? 'NEFT'
+      : 'UPI';
+
+    const cleanRef = (transactionRef || '').toString().trim();
+
+    // Enforce real reference / cheque number on non-admin self-service submissions
+    if (!isAdminActor) {
+      if (normalizedMethod === 'Cheque') {
+        const digitsOnly = cleanRef.replace(/\D/g, '');
+        if (digitsOnly.length < 5) {
+          return res.status(400).json({ message: 'Please enter a valid Cheque Number (at least 5-6 digits).' });
+        }
+      } else if (['UPI', 'NEFT', 'RTGS', 'Bank Transfer'].includes(normalizedMethod)) {
+        if (cleanRef.length < 6) {
+          return res.status(400).json({
+            message: `Please enter a valid ${normalizedMethod} UTR / Transaction Reference ID (minimum 6 characters).`,
+          });
+        }
+      }
     }
 
     let ledger = await findLedgerByMobile(targetMobile);
     if (!ledger) {
       return res.status(404).json({ message: `Ledger not found for retailer mobile: ${targetMobile}` });
     }
+
+    // Determine payment lifecycle status:
+    // Retailers NEVER auto-clear without Admin/Bank confirmation or signed PG webhook.
+    let initialStatus = 'Pending Verification';
+    if (isAdminActor) {
+      initialStatus = ['Cleared', 'In Clearing', 'Pending Verification'].includes(requestedStatus)
+        ? requestedStatus
+        : 'Cleared';
+    } else if (normalizedMethod === 'Cheque') {
+      initialStatus = 'In Clearing';
+    } else {
+      initialStatus = 'Pending Verification';
+    }
+
+    const parsedChequeDate = chequeDate ? new Date(chequeDate) : null;
+    const validChequeDate = parsedChequeDate && !isNaN(parsedChequeDate.getTime()) ? parsedChequeDate : null;
+    const computedIsPdc =
+      normalizedMethod === 'Cheque' &&
+      (Boolean(isPdc) ||
+        (validChequeDate && validChequeDate.toISOString().split('T')[0] > new Date().toISOString().split('T')[0]));
 
     const newPaymentId =
       paymentId || `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
@@ -183,68 +486,252 @@ router.post('/payment', optionalProtect, async (req, res) => {
       paymentId: newPaymentId,
       date: date ? new Date(date) : new Date(),
       amount: payAmount,
-      method,
-      transactionRef,
-      notes,
+      method: normalizedMethod,
+      status: initialStatus,
+      transactionRef: cleanRef,
+      bankName: (bankName || '').toString().trim(),
+      ifscCode: (ifscCode || '').toString().trim().toUpperCase(),
+      chequeDate: validChequeDate,
+      isPdc: Boolean(computedIsPdc),
+      invoiceNumber: (invoiceNumber || '').toString().trim(),
+      proofUrl: (proofUrl || '').toString().trim(),
+      submittedBy: isAdminActor ? 'admin' : 'retailer',
+      verifiedBy: initialStatus === 'Cleared' ? (req.user?.name || req.user?.email || 'Admin') : '',
+      verifiedAt: initialStatus === 'Cleared' ? new Date() : undefined,
+      appliedToInvoices: initialStatus === 'Cleared',
+      notes: (notes || '').toString().trim(),
     };
 
-    // FIFO Invoice Deduction: Sort unpaid invoices by date ascending
-    ledger.invoices.sort((a, b) => new Date(a.date) - new Date(b.date));
-
-    let remainingPayment = payAmount;
-    for (const inv of ledger.invoices) {
-      if (inv.balance > 0 && remainingPayment > 0) {
-        const unpaid = inv.balance;
-        if (remainingPayment >= unpaid) {
-          inv.paidAmount = Math.round(((inv.paidAmount || 0) + unpaid) * 100) / 100;
-          inv.balance = 0;
-          inv.status = 'Paid';
-          remainingPayment = Math.round((remainingPayment - unpaid) * 100) / 100;
-        } else {
-          inv.paidAmount = Math.round(((inv.paidAmount || 0) + remainingPayment) * 100) / 100;
-          inv.balance = Math.round((inv.balance - remainingPayment) * 100) / 100;
-          inv.status = 'Partial';
-          remainingPayment = 0;
-          break;
-        }
-      }
-    }
-
-    // Update totals
-    ledger.totalPaid = Math.round(((ledger.totalPaid || 0) + payAmount) * 100) / 100;
-
-    // Recalculate outstanding balance from invoices if invoices exist, else deduct from balance
-    if (ledger.invoices && ledger.invoices.length > 0) {
-      const sumInvoiceBalances = ledger.invoices.reduce(
-        (acc, inv) => acc + (inv.balance || 0),
-        0
-      );
-      ledger.outstandingBalance = Math.round(sumInvoiceBalances * 100) / 100;
-    } else {
-      ledger.outstandingBalance = Math.max(0, Math.round(((ledger.outstandingBalance || 0) - payAmount) * 100) / 100);
+    if (initialStatus === 'Cleared') {
+      applyPaymentToLedgerFIFO(ledger, payAmount, newPayment.invoiceNumber);
     }
 
     ledger.payments.push(newPayment);
     const updatedLedger = await ledger.save();
 
+    if (newPayment.invoiceNumber || (cleanRef && initialStatus === 'Cleared')) {
+      await syncLinkedOrderPaymentStatus({
+        invoiceNumber: newPayment.invoiceNumber,
+        transactionRef: cleanRef,
+        retailerMobile: updatedLedger.retailerMobile,
+        nextStatus: initialStatus,
+        paidDelta: initialStatus === 'Cleared' ? payAmount : 0,
+      });
+    }
+
+    if (isAdminActor) {
+      logAuditEvent({
+        req,
+        action: 'CREATE',
+        category: 'LEDGER',
+        targetId: String(updatedLedger._id),
+        targetName: `${updatedLedger.shopName} (${newPayment.paymentId})`,
+        details: `Recorded ₹${payAmount} via ${normalizedMethod} (${initialStatus}) ref ${cleanRef || 'N/A'}`,
+      });
+    }
+
+    const serializedLedger = serializeLedger(updatedLedger);
+
     res.json({
       success: true,
-      message: 'Payment recorded and applied successfully',
+      message:
+        initialStatus === 'Cleared'
+          ? 'Payment cleared and applied to ledger successfully'
+          : initialStatus === 'In Clearing'
+          ? 'Cheque / PDC logged in clearing queue. Balance updates upon bank realization.'
+          : 'Payment UTR submitted! Balance will clear upon bank credit verification.',
       receipt: {
         paymentId: newPayment.paymentId,
         amount: newPayment.amount,
         method: newPayment.method,
+        status: newPayment.status,
         transactionRef: newPayment.transactionRef,
+        bankName: newPayment.bankName,
+        ifscCode: newPayment.ifscCode,
+        chequeDate: newPayment.chequeDate,
+        isPdc: newPayment.isPdc,
+        invoiceNumber: newPayment.invoiceNumber,
+        proofUrl: newPayment.proofUrl,
         date: newPayment.date,
-        remainingBalance: updatedLedger.outstandingBalance,
-        retailerMobile: updatedLedger.retailerMobile,
-        shopName: updatedLedger.shopName,
+        remainingBalance: serializedLedger.outstandingBalance,
+        pendingClearanceAmount: serializedLedger.pendingClearanceAmount,
+        retailerMobile: serializedLedger.retailerMobile,
+        shopName: serializedLedger.shopName,
       },
-      ledger: updatedLedger,
+      ledger: serializedLedger,
     });
   } catch (error) {
     console.error('Payment recording error:', error);
     res.status(500).json({ message: 'Server error recording payment', error: error.message });
+  }
+});
+
+// @desc    Admin verifies & clears, marks bounced, or rejects a payment/cheque entry
+// @route   PUT /api/ledger/:mobile/payments/:paymentId/verify
+// @access  Private / Admin with canManageLedgers
+router.put('/:mobile/payments/:paymentId/verify', protect, adminOnly, checkPermission('canManageLedgers'), async (req, res) => {
+  try {
+    const cleanMobile = cleanMobileDigits(req.params.mobile);
+    const { paymentId } = req.params;
+    const {
+      action, // 'clear' | 'bounce' | 'reject'
+      notes = '',
+      rejectionReason = '',
+      bounceFee = 0,
+      billingHold = false,
+      transactionRef,
+    } = req.body;
+
+    if (!['clear', 'bounce', 'reject'].includes(action)) {
+      return res.status(400).json({ message: "Action must be 'clear', 'bounce', or 'reject'." });
+    }
+
+    const ledger = await findLedgerByMobile(cleanMobile || req.params.mobile);
+    if (!ledger) {
+      return res.status(404).json({ message: `Ledger not found for mobile: ${req.params.mobile}` });
+    }
+
+    const payment = (ledger.payments || []).find(
+      (p) => p.paymentId === paymentId || String(p._id) === String(paymentId)
+    );
+    if (!payment) {
+      return res.status(404).json({ message: `Payment entry ${paymentId} not found.` });
+    }
+
+    const adminName = req.user?.name || req.user?.email || 'Admin';
+    const previousStatus = payment.status || 'Cleared';
+    const wasApplied = payment.appliedToInvoices !== undefined ? Boolean(payment.appliedToInvoices) : previousStatus === 'Cleared';
+
+    if (transactionRef !== undefined && transactionRef.toString().trim()) {
+      payment.transactionRef = transactionRef.toString().trim();
+    }
+
+    let paidDelta = 0;
+
+    if (action === 'clear') {
+      if (previousStatus === 'Cleared' && wasApplied) {
+        return res.status(400).json({ message: 'This payment is already cleared and applied.' });
+      }
+      applyPaymentToLedgerFIFO(ledger, payment.amount, payment.invoiceNumber);
+      payment.status = 'Cleared';
+      payment.appliedToInvoices = true;
+      payment.verifiedBy = adminName;
+      payment.verifiedAt = new Date();
+      payment.rejectionReason = '';
+      if (notes) payment.notes = notes;
+      paidDelta = payment.amount;
+
+      // Auto-release hold if account was only held for dues and now cleared
+      if (ledger.outstandingBalance <= 0 && ledger.isBillingHold) {
+        ledger.isBillingHold = false;
+        ledger.holdReason = '';
+      }
+    } else {
+      const nextStatus = action === 'bounce' ? 'Bounced' : 'Rejected';
+      if (wasApplied) {
+        reversePaymentFromLedger(ledger, payment.amount, payment.invoiceNumber);
+        paidDelta = -payment.amount;
+      }
+
+      payment.status = nextStatus;
+      payment.appliedToInvoices = false;
+      payment.verifiedBy = adminName;
+      payment.verifiedAt = new Date();
+      payment.rejectionReason =
+        rejectionReason?.trim() ||
+        (action === 'bounce'
+          ? 'Cheque dishonoured / returned by clearing bank'
+          : 'Transaction reference not matched in bank statement');
+      if (notes) payment.notes = notes;
+
+      const parsedFee = Math.max(0, round2(parseFloat(bounceFee) || 0));
+      if (action === 'bounce' && parsedFee > 0) {
+        payment.bounceFee = parsedFee;
+        const chargeInvNum = `CHG-BNCE-${Date.now().toString().slice(-5)}`;
+        ledger.invoices.push({
+          invoiceNumber: chargeInvNum,
+          date: new Date(),
+          dueDate: new Date(),
+          amount: parsedFee,
+          paidAmount: 0,
+          balance: parsedFee,
+          status: 'Overdue',
+        });
+        ledger.totalBilled = round2((ledger.totalBilled || 0) + parsedFee);
+        ledger.outstandingBalance = round2((ledger.outstandingBalance || 0) + parsedFee);
+      }
+
+      if (action === 'bounce' && billingHold) {
+        ledger.isBillingHold = true;
+        ledger.holdReason = `Cheque ${payment.transactionRef || payment.paymentId} bounced (${payment.rejectionReason})`;
+      }
+    }
+
+    const updatedLedger = await ledger.save();
+
+    await syncLinkedOrderPaymentStatus({
+      invoiceNumber: payment.invoiceNumber,
+      transactionRef: payment.transactionRef,
+      retailerMobile: updatedLedger.retailerMobile,
+      nextStatus: payment.status,
+      paidDelta,
+    });
+
+    logAuditEvent({
+      req,
+      action: 'STATUS_CHANGE',
+      category: 'LEDGER',
+      targetId: String(updatedLedger._id),
+      targetName: `${updatedLedger.shopName} • ${payment.paymentId}`,
+      details: `${action.toUpperCase()} ₹${payment.amount} (${payment.method} ${payment.transactionRef || ''}) — ${payment.rejectionReason || 'Verified by accounts'}`,
+    });
+
+    const serialized = serializeLedger(updatedLedger);
+
+    res.json({
+      success: true,
+      message:
+        action === 'clear'
+          ? `Payment ${payment.paymentId} cleared! ₹${payment.amount} deducted FIFO.`
+          : action === 'bounce'
+          ? `Cheque ${payment.paymentId} marked as BOUNCED.`
+          : `Submission ${payment.paymentId} marked as Rejected.`,
+      payment,
+      ledger: serialized,
+    });
+  } catch (error) {
+    console.error('Payment verification error:', error);
+    res.status(500).json({ message: 'Server error updating payment verification status', error: error.message });
+  }
+});
+
+// @desc    Toggle retailer billing hold status
+// @route   PUT /api/ledger/:mobile/hold
+// @access  Private / Admin with canManageLedgers
+router.put('/:mobile/hold', protect, adminOnly, checkPermission('canManageLedgers'), async (req, res) => {
+  try {
+    const cleanMobile = cleanMobileDigits(req.params.mobile);
+    const { isBillingHold, holdReason = '' } = req.body;
+    const ledger = await findLedgerByMobile(cleanMobile || req.params.mobile);
+    if (!ledger) {
+      return res.status(404).json({ message: 'Ledger not found' });
+    }
+    ledger.isBillingHold = Boolean(isBillingHold);
+    ledger.holdReason = Boolean(isBillingHold) ? (holdReason || 'Placed on hold by Accounts Desk') : '';
+    const updated = await ledger.save();
+
+    logAuditEvent({
+      req,
+      action: 'STATUS_CHANGE',
+      category: 'LEDGER',
+      targetId: String(updated._id),
+      targetName: updated.shopName,
+      details: ledger.isBillingHold ? `Hold enabled: ${ledger.holdReason}` : 'Billing hold released',
+    });
+
+    res.json({ success: true, ledger: serializeLedger(updated) });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to update hold status', error: error.message });
   }
 });
 
@@ -364,6 +851,8 @@ router.get('/:mobile', optionalProtect, async (req, res) => {
               date: new Date('2026-07-25T14:30:00Z'),
               amount: 32000,
               method: 'UPI',
+              status: 'Cleared',
+              appliedToInvoices: true,
               transactionRef: 'UPI/260725183921',
               notes: 'Cleared against INV-2026-0801',
             },
@@ -372,6 +861,8 @@ router.get('/:mobile', optionalProtect, async (req, res) => {
               date: new Date('2026-08-10T11:15:00Z'),
               amount: 66000,
               method: 'NetBanking',
+              status: 'Cleared',
+              appliedToInvoices: true,
               transactionRef: 'NEFT/HDFC26081029',
               notes: 'Full payment INV-2026-0824',
             },
@@ -401,21 +892,9 @@ router.get('/:mobile', optionalProtect, async (req, res) => {
       await ledger.save();
     }
 
-    // Sort invoices and payments by date descending for UI clarity
-    const sortedInvoices = [...(ledger.invoices || [])].sort(
-      (a, b) => new Date(b.date) - new Date(a.date)
-    );
-    const sortedPayments = [...(ledger.payments || [])].sort(
-      (a, b) => new Date(b.date) - new Date(a.date)
-    );
-
     res.json({
       success: true,
-      ledger: {
-        ...ledger.toObject(),
-        invoices: sortedInvoices,
-        payments: sortedPayments,
-      },
+      ledger: serializeLedger(ledger),
     });
   } catch (error) {
     console.error('Get ledger by mobile error:', error);

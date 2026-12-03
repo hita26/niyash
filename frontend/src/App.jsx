@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
-import { LazyMotion, MotionConfig } from 'framer-motion';
+import { LazyMotion, MotionConfig, m } from 'framer-motion';
 import Lenis from 'lenis';
 
 const loadMotionFeatures = () => import('./utils/motionFeatures').then((mod) => mod.default);
@@ -21,10 +21,13 @@ import MobileBottomNav from './components/MobileBottomNav';
 import AIAssistant from './components/AIAssistant';
 import FloatingOrderWidget from './components/FloatingOrderWidget';
 import InstallAppBanner from './components/InstallAppBanner';
+import PwaManager from './components/PwaManager';
+import PullToRefreshShell from './components/PullToRefreshShell';
 import SecurityVerification from './components/SecurityVerification';
 import ErrorBoundary from './components/ErrorBoundary';
 import SkeletonLoader from './components/SkeletonLoader';
 import CommandPalette from './components/CommandPalette';
+import { usePwaInstall } from './hooks/usePwaInstall';
 
 // Retry-capable lazy loader: recovers automatically if a deployment invalidates old chunk hashes
 function lazyWithRetry(importer) {
@@ -129,28 +132,7 @@ function AppContent() {
   });
 
   // Detect whether app is opened in PWA Standalone Mode (Installed App on Home Screen)
-  // Public website uses top header with hamburger menu; bottom navigation is exclusive to installed PWA
-  const [isStandalone, setIsStandalone] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true ||
-      document.referrer.includes('android-app://')
-    );
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const handleChange = (e) => setIsStandalone(e.matches || window.navigator.standalone === true);
-    try {
-      mediaQuery.addEventListener('change', handleChange);
-      return () => mediaQuery.removeEventListener('change', handleChange);
-    } catch (_) {
-      mediaQuery.addListener(handleChange);
-      return () => mediaQuery.removeListener(handleChange);
-    }
-  }, []);
+  const { isStandalone } = usePwaInstall();
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -563,6 +545,7 @@ function AppContent() {
         />
       )}
       <ScrollToTop />
+      <PwaManager />
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh', position: 'relative' }}>
         <Header 
           cartCount={enquiryCart.reduce((total, item) => total + item.quantity, 0)} 
@@ -578,9 +561,16 @@ function AppContent() {
         />
 
         <main style={{ flex: 1 }}>
-          <ErrorBoundary>
-            <Suspense fallback={<RoutePageFallback />}>
-              <Routes>
+          <PullToRefreshShell disabled={location.pathname.startsWith('/admin')}>
+            <ErrorBoundary>
+              <Suspense fallback={<RoutePageFallback />}>
+                <m.div
+                  key={location.pathname}
+                  initial={isStandalone ? { opacity: 0.88, y: 5 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <Routes>
               <Route path="/" element={<Home addToCart={addToCart} />} />
               <Route path="/about" element={<About />} />
               <Route path="/about-us" element={<About />} />
@@ -665,8 +655,10 @@ function AppContent() {
               {/* Catch-all route to safely redirect any undefined route back to Home */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-            </Suspense>
-          </ErrorBoundary>
+                </m.div>
+              </Suspense>
+            </ErrorBoundary>
+          </PullToRefreshShell>
         </main>
 
         <Footer compact={isB2BPortal} />
@@ -701,6 +693,7 @@ function AppContent() {
           richColors
           closeButton
           theme={isDark ? 'dark' : 'light'}
+          offset={isStandalone ? 'calc(env(safe-area-inset-top, 12px) + 12px)' : 16}
         />
 
         <ErrorBoundary fallback={null}>

@@ -38,6 +38,7 @@ import {
   BadgeCheck
 } from 'lucide-react';
 import PaymentGatewayModal from '../components/PaymentGatewayModal';
+import { getPaymentStatusMeta, getMethodLabel, isPaymentPending } from '../utils/paymentStatusBadge';
 import SkeletonLoader from '../components/SkeletonLoader';
 import RetailerAnalyticsPanel from '../components/RetailerAnalyticsPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -232,10 +233,15 @@ export default function RetailerDashboard({ reorderToCart }) {
     setIsPaymentOpen(true);
   };
 
-  // Payment Success Handler
+  // Payment Success / Submission Handler
   const handlePaymentSuccess = (receipt, updatedLedger) => {
     if (updatedLedger) setLedger(updatedLedger);
-    showToast(`Payment of ₹${receipt.amount} recorded successfully! Receipt: ${receipt.paymentId}`);
+    const isCleared = receipt?.status === 'Cleared';
+    showToast(
+      isCleared
+        ? `Payment of ₹${receipt.amount} cleared successfully! Receipt: ${receipt.paymentId}`
+        : `${receipt.method === 'Cheque' ? 'Cheque' : 'Payment UTR'} (₹${receipt.amount}) submitted for bank verification!`
+    );
   };
 
   // Share Statement via WhatsApp
@@ -1118,8 +1124,8 @@ export default function RetailerDashboard({ reorderToCart }) {
                               {order.orderStatus || 'Booked'}
                             </span>
                             <span style={{
-                              backgroundColor: order.paymentStatus === 'Paid' ? '#ecfdf5' : '#fef2f2',
-                              color: order.paymentStatus === 'Paid' ? '#047857' : '#b91c1c',
+                              backgroundColor: order.paymentStatus === 'Paid' ? '#ecfdf5' : ['Pending Verification', 'In Clearing'].includes(order.paymentStatus) ? '#fef3c7' : '#fef2f2',
+                              color: order.paymentStatus === 'Paid' ? '#047857' : ['Pending Verification', 'In Clearing'].includes(order.paymentStatus) ? '#b45309' : '#b91c1c',
                               padding: '2px 8px',
                               borderRadius: '20px',
                               fontSize: '0.72rem',
@@ -1431,6 +1437,76 @@ export default function RetailerDashboard({ reorderToCart }) {
                                 <span style={{ color: '#10b981', fontSize: '0.75rem', fontWeight: '600' }}>
                                   ✓ Cleared
                                 </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Submitted Payments, UTR Verification & Cheque Clearing Status */}
+            {Array.isArray(ledger?.payments) && ledger.payments.length > 0 && (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '16px', marginTop: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '800', color: 'var(--primary-blue)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <Clock size={16} /> Submitted Payments &amp; Cheque Clearing History
+                    </h4>
+                    <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: 'var(--text-medium)' }}>
+                      Track UPI UTR verification, NEFT/RTGS receipts, and Cheque / PDC realization status.
+                    </p>
+                  </div>
+                  {ledger.payments.some(isPaymentPending) && (
+                    <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '4px 10px', borderRadius: '14px', fontSize: '0.74rem', fontWeight: '800' }}>
+                      ⏳ {formatINR(ledger.payments.filter(isPaymentPending).reduce((s, p) => s + (p.amount || 0), 0))} Awaiting Bank Clearance
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: 'var(--text-medium)' }}>
+                        <th style={{ padding: '10px 12px' }}>Ref / Cheque #</th>
+                        <th style={{ padding: '10px 12px' }}>Date</th>
+                        <th style={{ padding: '10px 12px' }}>Mode</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'right' }}>Amount</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'center' }}>Status</th>
+                        <th style={{ padding: '10px 12px' }}>Remarks / Proof</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ledger.payments.slice(0, 10).map((pmt, idx) => {
+                        const stMeta = getPaymentStatusMeta(pmt.status);
+                        return (
+                          <tr key={pmt.paymentId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: '700', color: 'var(--primary-blue)' }}>
+                              {pmt.transactionRef || pmt.paymentId}
+                            </td>
+                            <td style={{ padding: '10px 12px', color: 'var(--text-medium)' }}>
+                              {new Date(pmt.date).toLocaleDateString('en-IN')}
+                            </td>
+                            <td style={{ padding: '10px 12px', fontWeight: '600' }}>
+                              {getMethodLabel(pmt.method)}{pmt.isPdc ? ' (PDC)' : ''}
+                            </td>
+                            <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '800', color: pmt.status === 'Bounced' ? '#dc2626' : '#0f172a' }}>
+                              {formatINR(pmt.amount)}
+                            </td>
+                            <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                              <span style={{ padding: '3px 8px', borderRadius: '12px', fontSize: '0.72rem', fontWeight: '800', backgroundColor: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}`, whiteSpace: 'nowrap' }}>
+                                {stMeta.label}
+                              </span>
+                            </td>
+                            <td style={{ padding: '10px 12px', fontSize: '0.76rem', color: 'var(--text-medium)' }}>
+                              <div>{pmt.rejectionReason ? `❌ ${pmt.rejectionReason}` : pmt.notes || '—'}</div>
+                              {pmt.proofUrl && (
+                                <a href={pmt.proofUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: '700', color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                  Proof <ExternalLink size={11} />
+                                </a>
                               )}
                             </td>
                           </tr>

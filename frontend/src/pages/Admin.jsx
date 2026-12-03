@@ -18,6 +18,8 @@ import { useLanguage } from '../context/LanguageContext';
 import SkeletonLoader from '../components/SkeletonLoader';
 import AdminChemistApprovals from '../components/AdminChemistApprovals';
 import AdminHeroSliderManager from '../components/AdminHeroSliderManager';
+import AdminPaymentVerificationQueue from '../components/AdminPaymentVerificationQueue';
+import { getPaymentStatusMeta, getMethodLabel } from '../utils/paymentStatusBadge';
 import ErrorBoundary from '../components/ErrorBoundary';
 import WatermarkedImage, { markUrlAsWatermarked } from '../components/WatermarkedImage';
 import { applyNiyanshWatermark } from '../utils/watermark';
@@ -1466,6 +1468,15 @@ function Admin() {
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
   const [payDate, setPayDate] = useState(new Date().toISOString().split('T')[0]);
+  const [payStatusChoice, setPayStatusChoice] = useState('Cleared');
+  const [payBankName, setPayBankName] = useState('');
+  const [payChequeDate, setPayChequeDate] = useState(new Date().toISOString().split('T')[0]);
+
+  // Verification Queue State (Cheques / PDC / UTR / UPI Proofs)
+  const [pendingPayments, setPendingPayments] = useState([]);
+  const [pendingPaymentsSummary, setPendingPaymentsSummary] = useState({ totalPendingCount: 0, totalPendingAmount: 0, bouncedCount: 0 });
+  const [pendingScope, setPendingScope] = useState('pending');
+  const [verifyingPaymentKey, setVerifyingPaymentKey] = useState('');
 
   // Form Fields for News / Scheme
   const [newsTitle, setNewsTitle] = useState('');
@@ -1729,6 +1740,8 @@ function Admin() {
           if (lData?.ledgers) setLedgers(lData.ledgers.length > 0 ? lData.ledgers : FALLBACK_LEDGERS);
         })
         .catch(() => setLedgers(FALLBACK_LEDGERS));
+
+      fetchPendingPayments(pendingScope);
 
       fetch('/api/news?limit=100', { headers })
         .then(r => r.ok ? r.json() : { news: FALLBACK_NEWS })
@@ -2705,13 +2718,32 @@ _For assistance: +91 9316566894_`;
   // LEDGER & OUTSTANDING HANDLERS
   // ==========================================
 
+  const fetchPendingPayments = async (scope = pendingScope) => {
+    try {
+      const res = await fetch(`/api/ledger/pending-payments?scope=${encodeURIComponent(scope)}`, {
+        headers: getAuthHeaders()
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success) {
+          setPendingPayments(Array.isArray(data.items) ? data.items : []);
+          if (data.summary) setPendingPaymentsSummary(data.summary);
+        }
+      }
+    } catch (_) {}
+  };
+
   const handleOpenPaymentModal = (ledger) => {
+    const today = new Date().toISOString().split('T')[0];
     setPaymentLedger(ledger);
     setPayAmount(ledger.outstandingBalance > 0 ? ledger.outstandingBalance.toString() : '');
     setPayMethod('UPI');
     setPayRef('');
     setPayNotes(`Payment recorded by Admin against outstanding balance`);
-    setPayDate(new Date().toISOString().split('T')[0]);
+    setPayDate(today);
+    setPayStatusChoice('Cleared');
+    setPayBankName('');
+    setPayChequeDate(today);
     setIsPaymentModalOpen(true);
   };
 
@@ -2731,6 +2763,10 @@ _For assistance: +91 9316566894_`;
         amount: amountNum,
         method: payMethod,
         transactionRef: payRef,
+        bankName: payBankName,
+        chequeDate: payMethod === 'Cheque' ? payChequeDate : null,
+        isPdc: payMethod === 'Cheque' && payChequeDate > new Date().toISOString().split('T')[0],
+        status: payStatusChoice,
         notes: payNotes,
         date: payDate
       };
@@ -2747,9 +2783,13 @@ _For assistance: +91 9316566894_`;
         if (selectedLedger && selectedLedger.retailerMobile === paymentLedger.retailerMobile) {
           setSelectedLedger(data.ledger);
         }
-        showToast(`Payment of ₹${amountNum.toFixed(2)} recorded for ${paymentLedger.shopName}!`);
+        fetchPendingPayments(pendingScope);
+        showToast(
+          payStatusChoice === 'Cleared'
+            ? `Payment of ₹${amountNum.toFixed(2)} cleared for ${paymentLedger.shopName}!`
+            : `${payMethod} entry of ₹${amountNum.toFixed(2)} logged in ${payStatusChoice} queue.`
+        );
       } else {
-        // Fallback local update
         applyLocalPayment(paymentLedger.retailerMobile, amountNum, payMethod, payRef, payNotes, payDate);
         showToast(`Payment recorded locally for ${paymentLedger.shopName}!`);
       }
@@ -2759,6 +2799,74 @@ _For assistance: +91 9316566894_`;
       showToast(`Payment recorded for ${paymentLedger.shopName}!`);
     } finally {
       setIsPaymentModalOpen(false);
+    }
+  };
+
+  const handleVerifyPayment = async (item, action, options = {}) => {
+    const mobile = item.retailerMobile;
+    const pmtId = item.paymentId || item._id;
+    const rowKey = `${mobile}:${pmtId}`;
+    setVerifyingPaymentKey(rowKey);
+
+    try {
+      const res = await fetch(`/api/ledger/${encodeURIComponent(mobile)}/payments/${encodeURIComponent(pmtId)}/verify`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          action,
+          rejectionReason: options.rejectionReason || '',
+          bounceFee: options.bounceFee || 0,
+          billingHold: Boolean(options.billingHold),
+          notes: options.notes || ''
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        if (data.ledger) {
+          setLedgers(prev => prev.map(l => l.retailerMobile === mobile ? data.ledger : l));
+          if (selectedLedger && selectedLedger.retailerMobile === mobile) {
+            setSelectedLedger(data.ledger);
+          }
+        }
+        // Refresh orders and pending verification queue so order badges stay in sync
+        fetchPendingPayments(pendingScope);
+        fetch('/api/orders?limit=50', { headers: getAuthHeaders() })
+          .then(r => r.ok ? r.json() : null)
+          .then(oData => { if (oData?.orders) setOrders(oData.orders); })
+          .catch(() => {});
+        showToast(data.message || `Payment ${action} completed`, action === 'clear' ? 'success' : 'warning');
+      } else {
+        showToast(data?.message || 'Failed to update verification status', 'error');
+      }
+    } catch (err) {
+      showToast('Network error updating payment status', 'error');
+    } finally {
+      setVerifyingPaymentKey('');
+    }
+  };
+
+  const handleToggleBillingHold = async (ledger, enableHold) => {
+    let reason = '';
+    if (enableHold) {
+      reason = window.prompt('Enter reason for placing billing on hold:', 'Overdue dues / Cheque return pending');
+      if (reason === null) return;
+    }
+    try {
+      const res = await fetch(`/api/ledger/${encodeURIComponent(ledger.retailerMobile)}/hold`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ isBillingHold: enableHold, holdReason: reason })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ledger) {
+        setLedgers(prev => prev.map(l => l.retailerMobile === ledger.retailerMobile ? data.ledger : l));
+        if (selectedLedger && selectedLedger.retailerMobile === ledger.retailerMobile) {
+          setSelectedLedger(data.ledger);
+        }
+        showToast(enableHold ? `Billing Hold enabled for ${ledger.shopName}` : `Billing Hold released for ${ledger.shopName}`);
+      }
+    } catch (_) {
+      showToast('Could not update billing hold status', 'error');
     }
   };
 
@@ -5767,7 +5875,7 @@ _Helpline: +91 9316566894_`;
               </button>
               {(isSuperAdmin || hasPermission('canManageLedgers')) && (
                 <button onClick={() => setActiveTab('ledgers')} className={`admin-tab-chip ${activeTab === 'ledgers' ? 'active' : ''}`}>
-                  <CreditCard size={14} /> {t('admin.tabLedgers', 'Ledgers')} {overdueLedgersCount > 0 ? `(${overdueLedgersCount} Due)` : `(${ledgers.length})`}
+                  <CreditCard size={14} /> {t('admin.tabLedgers', 'Ledgers')} {pendingPaymentsSummary.totalPendingCount > 0 ? `(${pendingPaymentsSummary.totalPendingCount} Verify)` : overdueLedgersCount > 0 ? `(${overdueLedgersCount} Due)` : `(${ledgers.length})`}
                 </button>
               )}
               <button onClick={() => setActiveTab('products')} className={`admin-tab-chip ${activeTab === 'products' ? 'active' : ''}`}>
@@ -6475,8 +6583,11 @@ _Helpline: +91 9316566894_`;
                         >
                           <option value="All">All Payments</option>
                           <option value="Pending">Pending</option>
+                          <option value="Pending Verification">Pending Verification</option>
+                          <option value="In Clearing">In Clearing (Cheque)</option>
                           <option value="Partially Paid">Partially Paid</option>
                           <option value="Paid">Paid</option>
+                          <option value="Bounced">Bounced</option>
                         </select>
                       </div>
                     </div>
@@ -6557,8 +6668,12 @@ _Helpline: +91 9316566894_`;
                                     }}
                                   >
                                     <option value="Pending">Pending</option>
+                                    <option value="Pending Verification">Pending Verify</option>
+                                    <option value="In Clearing">In Clearing</option>
                                     <option value="Partially Paid">Partially Paid</option>
                                     <option value="Paid">Paid</option>
+                                    <option value="Bounced">Bounced</option>
+                                    <option value="Rejected">Rejected</option>
                                   </select>
                                 </td>
                                 <td style={{ padding: '12px 14px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
@@ -6751,6 +6866,22 @@ _Helpline: +91 9316566894_`;
                     </div>
                   </div>
 
+                  {/* Cheque Clearing & UTR Verification Queue */}
+                  <AdminPaymentVerificationQueue
+                    items={pendingPayments}
+                    summary={pendingPaymentsSummary}
+                    scopeFilter={pendingScope}
+                    onScopeChange={(nextScope) => {
+                      setPendingScope(nextScope);
+                      fetchPendingPayments(nextScope);
+                    }}
+                    onVerifyAction={handleVerifyPayment}
+                    onRefresh={() => fetchPendingPayments(pendingScope)}
+                    verifyingId={verifyingPaymentKey}
+                    formatCurrency={formatCurrency}
+                    formatDate={formatDate}
+                  />
+
                   {/* Search & Filter Toolbar */}
                   <div className="card" style={{ padding: '20px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px', alignItems: 'center' }}>
@@ -6817,11 +6948,21 @@ _Helpline: +91 9316566894_`;
                                   }}
                                 >
                                   <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                       <strong style={{ color: 'var(--text-dark)' }}>{ledger.shopName}</strong>
                                       {hasOverdue && (
                                         <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#ef4444', fontWeight: '800' }}>
                                           OVERDUE
+                                        </span>
+                                      )}
+                                      {ledger.isBillingHold && (
+                                        <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#991b1b', color: '#ffffff', fontWeight: '800' }}>
+                                          HOLD
+                                        </span>
+                                      )}
+                                      {(ledger.pendingClearanceAmount || 0) > 0 && (
+                                        <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' }}>
+                                          ⏳ {formatCurrency(ledger.pendingClearanceAmount)}
                                         </span>
                                       )}
                                     </div>
@@ -6931,19 +7072,31 @@ _Helpline: +91 9316566894_`;
                                     {ledger.gstin && <span style={{ fontSize: '0.72rem', color: 'var(--text-light)', fontFamily: 'monospace' }}>GST: {ledger.gstin}</span>}
                                   </div>
                                 </div>
-                                {hasOverdue ? (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: '800', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
-                                    ⚠️ OVERDUE
-                                  </span>
-                                ) : hasDues ? (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: '700', backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
-                                    PENDING DUES
-                                  </span>
-                                ) : (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: '700', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
-                                    ✓ SETTLED
-                                  </span>
-                                )}
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                                    {ledger.isBillingHold && (
+                                      <span style={{ fontSize: '0.66rem', fontWeight: '800', backgroundColor: '#991b1b', color: '#ffffff', padding: '2px 7px', borderRadius: '10px', whiteSpace: 'nowrap' }}>
+                                        🚫 HOLD
+                                      </span>
+                                    )}
+                                    {(ledger.pendingClearanceAmount || 0) > 0 && (
+                                      <span style={{ fontSize: '0.66rem', fontWeight: '800', backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '2px 7px', borderRadius: '10px', whiteSpace: 'nowrap' }}>
+                                        ⏳ {formatCurrency(ledger.pendingClearanceAmount)}
+                                      </span>
+                                    )}
+                                    {hasOverdue ? (
+                                      <span style={{ fontSize: '0.7rem', fontWeight: '800', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
+                                        ⚠️ OVERDUE
+                                      </span>
+                                    ) : hasDues ? (
+                                      <span style={{ fontSize: '0.7rem', fontWeight: '700', backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
+                                        PENDING DUES
+                                      </span>
+                                    ) : (
+                                      <span style={{ fontSize: '0.7rem', fontWeight: '700', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0', padding: '2px 8px', borderRadius: '12px', whiteSpace: 'nowrap' }}>
+                                        ✓ SETTLED
+                                      </span>
+                                    )}
+                                  </div>
                               </div>
 
                               {/* Financial Summary */}
@@ -11815,18 +11968,36 @@ _Helpline: +91 9316566894_`;
 
             {/* Payment History */}
             <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '1rem', marginBottom: '10px', color: 'var(--text-dark)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Receipt size={16} color="var(--secondary-green)" /> Received Payment Transactions
-              </h4>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <h4 style={{ fontSize: '1rem', margin: 0, color: 'var(--text-dark)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Receipt size={16} color="var(--secondary-green)" /> Received &amp; Pending Payment Transactions
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => handleToggleBillingHold(selectedLedger, !selectedLedger.isBillingHold)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    fontSize: '0.74rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    border: selectedLedger.isBillingHold ? '1px solid #16a34a' : '1px solid #fecaca',
+                    backgroundColor: selectedLedger.isBillingHold ? '#dcfce7' : '#fef2f2',
+                    color: selectedLedger.isBillingHold ? '#15803d' : '#dc2626'
+                  }}
+                >
+                  {selectedLedger.isBillingHold ? '✓ Release Billing Hold' : '🚫 Place Billing Hold'}
+                </button>
+              </div>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
-                      <th style={{ padding: '8px 10px' }}>Receipt / Ref #</th>
+                      <th style={{ padding: '8px 10px' }}>Ref / Cheque #</th>
                       <th style={{ padding: '8px 10px' }}>Date</th>
-                      <th style={{ padding: '8px 10px' }}>Method</th>
-                      <th style={{ padding: '8px 10px' }}>Amount Received</th>
-                      <th style={{ padding: '8px 10px' }}>Notes</th>
+                      <th style={{ padding: '8px 10px' }}>Method &amp; Status</th>
+                      <th style={{ padding: '8px 10px' }}>Amount</th>
+                      <th style={{ padding: '8px 10px' }}>Notes / Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -11837,21 +12008,55 @@ _Helpline: +91 9316566894_`;
                         </td>
                       </tr>
                     ) : (
-                      (selectedLedger.payments || []).map((pmt, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '8px 10px', fontWeight: '600' }}>{pmt.paymentId || pmt.transactionRef || `PMT-${idx + 1}`}</td>
+                      (selectedLedger.payments || []).map((pmt, idx) => {
+                        const stMeta = getPaymentStatusMeta(pmt.status);
+                        const isPending = pmt.status === 'Pending Verification' || pmt.status === 'In Clearing';
+                        return (
+                        <tr key={pmt.paymentId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '8px 10px', fontWeight: '700', fontFamily: 'monospace' }}>
+                            <div>{pmt.transactionRef || pmt.paymentId || `PMT-${idx + 1}`}</div>
+                            {pmt.proofUrl && (
+                              <a href={pmt.proofUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.72rem', fontFamily: 'sans-serif', color: '#2563eb' }}>
+                                View Proof ↗
+                              </a>
+                            )}
+                          </td>
                           <td style={{ padding: '8px 10px', color: 'var(--text-medium)' }}>{formatDate(pmt.date)}</td>
                           <td style={{ padding: '8px 10px' }}>
-                            <span style={{ padding: '2px 6px', borderRadius: '4px', backgroundColor: '#e2e8f0', fontSize: '0.75rem', fontWeight: '600' }}>
-                              {pmt.method || 'UPI'}
+                            <div style={{ fontSize: '0.76rem', fontWeight: '700', marginBottom: '3px' }}>
+                              {getMethodLabel(pmt.method)}{pmt.isPdc ? ' (PDC)' : ''}
+                            </div>
+                            <span style={{ padding: '2px 6px', borderRadius: '8px', backgroundColor: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}`, fontSize: '0.7rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              {stMeta.label}
                             </span>
                           </td>
-                          <td style={{ padding: '8px 10px', fontWeight: '700', color: 'var(--secondary-green)' }}>
+                          <td style={{ padding: '8px 10px', fontWeight: '800', color: pmt.status === 'Bounced' ? '#dc2626' : 'var(--secondary-green)' }}>
                             {formatCurrency(pmt.amount)}
                           </td>
-                          <td style={{ padding: '8px 10px', color: 'var(--text-medium)', fontSize: '0.8rem' }}>{pmt.notes || '—'}</td>
+                          <td style={{ padding: '8px 10px', color: 'var(--text-medium)', fontSize: '0.78rem' }}>
+                            <div>{pmt.rejectionReason ? `❌ ${pmt.rejectionReason}` : pmt.notes || '—'}</div>
+                            {isPending && (
+                              <div style={{ display: 'inline-flex', gap: '4px', marginTop: '4px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerifyPayment({ ...pmt, retailerMobile: selectedLedger.retailerMobile }, 'clear', {})}
+                                  style={{ padding: '2px 8px', borderRadius: '4px', border: 'none', backgroundColor: '#16a34a', color: '#fff', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
+                                >
+                                  ✓ Clear
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerifyPayment({ ...pmt, retailerMobile: selectedLedger.retailerMobile }, pmt.method === 'Cheque' ? 'bounce' : 'reject', {})}
+                                  style={{ padding: '2px 8px', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fee2e2', color: '#dc2626', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
+                                >
+                                  {pmt.method === 'Cheque' ? 'Bounce' : 'Reject'}
+                                </button>
+                              </div>
+                            )}
+                          </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -11946,20 +12151,42 @@ _Helpline: +91 9316566894_`;
                   <select 
                     id="pay-method"
                     value={payMethod}
-                    onChange={(e) => setPayMethod(e.target.value)}
+                    onChange={(e) => {
+                      const nextMethod = e.target.value;
+                      setPayMethod(nextMethod);
+                      if (nextMethod === 'Cheque') setPayStatusChoice('In Clearing');
+                      else setPayStatusChoice('Cleared');
+                    }}
                     style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem', backgroundColor: '#fff' }}
                   >
                     <option value="UPI">UPI / QR Code</option>
                     <option value="Cash">Cash Receipt</option>
-                    <option value="Cheque">Bank Cheque</option>
-                    <option value="NetBanking">NEFT / RTGS</option>
+                    <option value="Cheque">Bank Cheque / PDC</option>
+                    <option value="NEFT">NEFT / RTGS</option>
                     <option value="Bank Transfer">Direct Bank Transfer</option>
                   </select>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <label htmlFor="pay-status-choice" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>
+                    Realization Status
+                  </label>
+                  <select
+                    id="pay-status-choice"
+                    value={payStatusChoice}
+                    onChange={(e) => setPayStatusChoice(e.target.value)}
+                    style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem', backgroundColor: '#fff', fontWeight: '700', color: payStatusChoice === 'Cleared' ? '#15803d' : '#1d4ed8' }}
+                  >
+                    <option value="Cleared">✓ Cleared (Credit Immediately)</option>
+                    <option value="In Clearing">📝 In Clearing / PDC (Track Until Realized)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: payMethod === 'Cheque' ? '1fr 1fr' : '1fr', gap: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <label htmlFor="pay-date" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>
-                    Payment Date <span style={{ color: '#ef4444', fontWeight: 'bold' }}>*</span>
+                    {payMethod === 'Cheque' ? 'Entry / Deposit Date' : 'Payment Date'} <span style={{ color: '#ef4444', fontWeight: 'bold' }}>*</span>
                   </label>
                   <input 
                     id="pay-date"
@@ -11970,18 +12197,49 @@ _Helpline: +91 9316566894_`;
                     style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
                   />
                 </div>
+
+                {payMethod === 'Cheque' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="pay-cheque-date" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>
+                      Cheque / PDC Date
+                    </label>
+                    <input
+                      id="pay-cheque-date"
+                      type="date"
+                      value={payChequeDate}
+                      onChange={(e) => setPayChequeDate(e.target.value)}
+                      style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                )}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label htmlFor="pay-ref" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>Transaction Ref / Cheque No.</label>
-                <input 
-                  id="pay-ref"
-                  type="text"
-                  placeholder="E.g., UTR-12891928 or CHQ-551020"
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: payMethod === 'Cheque' || payMethod === 'NEFT' ? '1fr 1fr' : '1fr', gap: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <label htmlFor="pay-ref" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>Transaction Ref / Cheque No.</label>
+                  <input 
+                    id="pay-ref"
+                    type="text"
+                    placeholder="E.g., UTR-12891928 or CHQ-551020"
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+
+                {(payMethod === 'Cheque' || payMethod === 'NEFT') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="pay-bank-name" style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-medium)' }}>Bank Name</label>
+                    <input
+                      id="pay-bank-name"
+                      type="text"
+                      placeholder="e.g., HDFC Bank"
+                      value={payBankName}
+                      onChange={(e) => setPayBankName(e.target.value)}
+                      style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -12001,7 +12259,7 @@ _Helpline: +91 9316566894_`;
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm">
-                  Apply Payment (FIFO)
+                  {payStatusChoice === 'Cleared' ? 'Apply Payment (FIFO)' : 'Log In Clearing / PDC'}
                 </button>
               </div>
             </form>

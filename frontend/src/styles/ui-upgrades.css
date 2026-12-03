@@ -670,3 +670,391 @@ footer,
     -webkit-backdrop-filter: blur(8px);
   }
 }
+
+/* ==========================================
+   NATIVE ANDROID & iOS PWA APP SHELL SYSTEM
+   ========================================== */
+
+/* 1. iOS Standalone Notch / Status Bar Safe-Area Cap (white status bar text contrast) */
+.np-ios-statusbar-cap {
+  display: none;
+}
+
+body.standalone-pwa .np-ios-statusbar-cap {
+  display: block;
+  width: 100%;
+  height: env(safe-area-inset-top, 0px);
+  background: linear-gradient(135deg, #08111f 0%, #0c3d6c 100%);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] body.standalone-pwa .np-ios-statusbar-cap,
+body.dark-theme.standalone-pwa .np-ios-statusbar-cap {
+  background: #0b0f19;
+}
+
+/* Disable native browser rubber-band overscroll in standalone app so Pull-to-Refresh owns top pull */
+@media (max-width: 992px) {
+  html:has(body.standalone-pwa),
+  body.standalone-pwa {
+    overscroll-behavior-y: none;
+    -webkit-user-select: auto;
+  }
+}
+
+/* 2. Installed PWA Sub-Page Navigation Bar (Android + iOS Back & Page Title) */
+.np-pwa-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 max(10px, env(safe-area-inset-right, 10px)) 0 max(6px, env(safe-area-inset-left, 6px));
+  background: rgba(248, 250, 252, 0.92);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  border-top: 1px solid var(--border-light, #e2e8f0);
+  border-bottom: 1px solid var(--border-light, #e2e8f0);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-theme="dark"] .np-pwa-subbar {
+  background: rgba(17, 24, 39, 0.92);
+  border-color: #243049;
+}
+
+.np-pwa-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 10px;
+  background: transparent;
+  border: none;
+  color: var(--primary-blue, #0c3d6c);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.np-pwa-subbar-title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-dark, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-pwa-subbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.np-pwa-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-light, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-dark, #0f172a);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.np-pwa-subbar-badge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3. Upgraded Frosted Glass Native Bottom TabBar */
+.mobile-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: max(4px, env(safe-area-inset-left, 0px));
+  padding-right: max(4px, env(safe-area-inset-right, 0px));
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border-top: 1px solid rgba(203, 213, 225, 0.75);
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  z-index: var(--z-bottom-nav, 9970);
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-theme="dark"] .mobile-bottom-nav {
+  background: rgba(15, 23, 42, 0.90) !important;
+  border-top: 1px solid rgba(51, 65, 85, 0.7) !important;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.np-tab-item {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 2px;
+  background: none;
+  border: none;
+  text-decoration: none;
+  color: var(--text-light, #64748b);
+  font-weight: 600;
+  font-size: clamp(0.66rem, 2.2vw, 0.74rem);
+  cursor: pointer;
+  transition: color 0.16s ease, transform 0.12s ease;
+}
+
+.np-tab-item.is-active {
+  color: var(--primary-blue, #0c3d6c) !important;
+  font-weight: 800;
+}
+
+[data-theme="dark"] .np-tab-item.is-active {
+  color: #38bdf8 !important;
+}
+
+.np-tab-item:active {
+  transform: scale(0.92);
+}
+
+.np-tab-active-pill {
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: var(--primary-blue, #0c3d6c);
+}
+
+[data-theme="dark"] .np-tab-active-pill {
+  background: #38bdf8;
+}
+
+.np-tab-badge {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 0.6rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(234, 88, 12, 0.45);
+}
+
+/* 4. Right-Side Swipeable Vaul Navigation Drawer */
+.np-vaul-side-overlay {
+  z-index: 999998 !important;
+}
+
+.np-vaul-side-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  z-index: 999999 !important;
+  width: min(88vw, 370px);
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-dark, #0f172a);
+  border-left: 1px solid var(--border-light, #e2e8f0);
+  box-shadow: -10px 0 40px rgba(8, 17, 31, 0.28);
+  padding: max(14px, env(safe-area-inset-top, 14px)) max(14px, env(safe-area-inset-right, 14px)) calc(24px + env(safe-area-inset-bottom, 12px)) 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.np-vaul-side-drawer a,
+.np-vaul-side-drawer button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .product-card-rx-placeholder {
+    padding: 24px 6px 20px 6px !important;
+  }
+  .product-card-rx-icon {
+    width: 24px !important;
+    height: 24px !important;
+    margin-bottom: 3px !important;
+  }
+  .product-card-rx-title {
+    font-size: 0.65rem !important;
+    line-height: 1.28 !important;
+  }
+}
+
+[data-theme="dark"] .np-vaul-side-drawer {
+  background: #0f172a;
+  color: #f8fafc;
+  border-left-color: #1e293b;
+}
+
+.np-filter-vaul-drawer {
+  max-height: 86dvh;
+}
+
+.np-ios-install-sheet {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.np-ios-step-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.16);
+}
+
+.np-ios-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* 5. Install App Floating Bar (Clears bottom corner buttons & safe area) */
+.pwa-install-bar {
+  position: fixed;
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  left: max(12px, env(safe-area-inset-left, 12px));
+  right: max(12px, env(safe-area-inset-right, 12px));
+  max-width: 480px;
+  margin: 0 auto;
+  z-index: var(--z-banner, 9960);
+  background: linear-gradient(135deg, rgba(12, 61, 108, 0.98), rgba(15, 23, 42, 0.98));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 36px -4px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(59, 130, 246, 0.25);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #ffffff;
+  animation: pwaSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 6. Pull-to-Refresh & Offline Status Indicators */
+.np-ptr-shell {
+  position: relative;
+  min-height: 100%;
+}
+
+.np-ptr-indicator-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: height 0.18s ease, opacity 0.18s ease;
+  pointer-events: none;
+}
+
+.np-ptr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--bg-card, #ffffff);
+  color: var(--primary-blue, #0c3d6c);
+  border: 1px solid var(--border-light, #e2e8f0);
+  box-shadow: 0 6px 18px rgba(12, 61, 108, 0.14);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.np-offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1005;
+  width: 100%;
+  background: #b45309;
+  color: #ffffff;
+  padding: max(6px, env(safe-area-inset-top, 6px)) 12px 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.np-offline-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}

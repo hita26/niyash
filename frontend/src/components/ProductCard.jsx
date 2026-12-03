@@ -207,31 +207,31 @@ function ProductCard({ product, addToCart }) {
               backgroundColor: 'var(--bg-surface)',
               borderRadius: '8px',
               border: '1px dashed var(--border-medium)',
-              padding: showBrandTag ? '34px 8px 26px 8px' : '14px 8px 26px 8px',
+              padding: showBrandTag ? '28px 6px 22px 6px' : '12px 6px 22px 6px',
               boxSizing: 'border-box',
               textAlign: 'center',
               position: 'relative'
             }}
           >
-            <span style={{ position: 'absolute', bottom: '6px', left: '8px', fontSize: '0.78rem', fontWeight: '900', color: '#cbd5e1', fontStyle: 'italic', userSelect: 'none' }}>
+            <span style={{ position: 'absolute', bottom: '5px', left: '8px', fontSize: '0.72rem', fontWeight: '900', color: 'var(--text-light)', opacity: 0.45, fontStyle: 'italic', userSelect: 'none' }}>
               Rx
             </span>
-            <div style={{ 
-              width: '32px', 
-              height: '32px', 
+            <div className="product-card-rx-icon" style={{ 
+              width: '28px', 
+              height: '28px', 
               borderRadius: '50%', 
               backgroundColor: '#e0f2fe', 
               display: 'flex', 
               alignItems: 'center', 
               justifyContent: 'center',
-              marginBottom: '5px',
+              marginBottom: '4px',
               color: 'var(--primary-blue)',
               flexShrink: 0
             }}>
               {getFormIcon(product.form)}
             </div>
-            <span style={{
-              fontSize: '0.70rem',
+            <span className="product-card-rx-title" style={{
+              fontSize: '0.68rem',
               fontWeight: '800',
               color: 'var(--text-dark)',
               maxWidth: '96%',
@@ -240,11 +240,12 @@ function ProductCard({ product, addToCart }) {
               WebkitLineClamp: 2,
               WebkitBoxOrient: 'vertical',
               lineHeight: 1.25,
+              paddingBottom: '1px',
               wordBreak: 'break-word'
             }}>
               {product.name}
             </span>
-            <span style={{ fontSize: '0.62rem', color: 'var(--text-light)', marginTop: '3px', fontWeight: '600', maxWidth: '96%', lineHeight: 1.2, wordBreak: 'break-word' }}>
+            <span style={{ fontSize: '0.60rem', color: 'var(--text-light)', marginTop: '2px', fontWeight: '600', maxWidth: '96%', lineHeight: 1.2, wordBreak: 'break-word' }}>
               {cleanPharmaText(product.packing || product.form, 'Pharmaceutical')}
             </span>
           </div>

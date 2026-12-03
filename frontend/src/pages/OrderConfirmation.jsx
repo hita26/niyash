@@ -230,8 +230,8 @@ export default function OrderConfirmation() {
                 borderRadius: '20px',
                 fontSize: '0.72rem',
                 fontWeight: '800',
-                backgroundColor: order.paymentStatus === 'Paid' ? '#ffffff' : 'rgba(255,255,255,0.2)',
-                color: order.paymentStatus === 'Paid' ? '#047857' : '#ffffff'
+                backgroundColor: order.paymentStatus === 'Paid' ? '#ffffff' : ['Pending Verification', 'In Clearing'].includes(order.paymentStatus) ? '#fef3c7' : order.paymentStatus === 'Bounced' ? '#fee2e2' : 'rgba(255,255,255,0.2)',
+                color: order.paymentStatus === 'Paid' ? '#047857' : ['Pending Verification', 'In Clearing'].includes(order.paymentStatus) ? '#92400e' : order.paymentStatus === 'Bounced' ? '#b91c1c' : '#ffffff'
               }}>
                 Payment: {order.paymentStatus || 'Pending'}
               </span>

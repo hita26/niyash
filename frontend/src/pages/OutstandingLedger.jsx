@@ -35,6 +35,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import PaymentGatewayModal from '../components/PaymentGatewayModal';
+import { getPaymentStatusMeta, getMethodLabel, isPaymentCleared, isPaymentPending } from '../utils/paymentStatusBadge';
 
 // Robust fallback ledger data covering the 3 primary wholesale retailer accounts
 const FALLBACK_LEDGERS = {
@@ -405,9 +406,19 @@ export default function OutstandingLedger({ user }) {
   const filteredPayments = useMemo(() => {
     return (ledgerData.payments || []).filter((pmt) => {
       if (paymentMethodFilter === 'All') return true;
+      if (paymentMethodFilter === 'NetBanking') {
+        return ['netbanking', 'neft', 'rtgs', 'bank transfer'].includes((pmt.method || '').toLowerCase());
+      }
       return pmt.method?.toLowerCase() === paymentMethodFilter.toLowerCase();
     });
   }, [ledgerData.payments, paymentMethodFilter]);
+
+  // Pending / in-clearing amount banner summary
+  const pendingClearanceTotal = useMemo(() => {
+    return (ledgerData.payments || [])
+      .filter(isPaymentPending)
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }, [ledgerData.payments]);
 
   // Open Payment Gateway for full balance or specific invoice
   const openPaymentModal = (amount, invNumber = '') => {
@@ -416,30 +427,38 @@ export default function OutstandingLedger({ user }) {
     setIsPayModalOpen(true);
   };
 
-  // On payment completed callback
+  // On payment completed / submitted callback
   const handlePaymentSuccess = (receipt, updatedLedger) => {
+    const isCleared = receipt?.status === 'Cleared';
     if (updatedLedger) {
       setLedgerData(updatedLedger);
     } else {
-      // Local optimistic update
       const payAmount = Number(receipt.amount) || 0;
       setLedgerData((prev) => {
-        let remaining = payAmount;
-        const newInvoices = (prev.invoices || []).map((inv) => {
-          if (inv.balance > 0 && remaining > 0) {
-            const unpaid = inv.balance;
-            if (remaining >= unpaid) {
-              remaining -= unpaid;
-              return { ...inv, paidAmount: (inv.paidAmount || 0) + unpaid, balance: 0, status: 'Paid' };
-            } else {
-              const newBalance = inv.balance - remaining;
-              const newPaid = (inv.paidAmount || 0) + remaining;
-              remaining = 0;
-              return { ...inv, paidAmount: newPaid, balance: newBalance, status: 'Partial' };
+        let newInvoices = prev.invoices || [];
+        let newTotalPaid = prev.totalPaid || 0;
+        let newOutstanding = prev.outstandingBalance || 0;
+
+        if (isCleared) {
+          let remaining = payAmount;
+          newInvoices = newInvoices.map((inv) => {
+            if (inv.balance > 0 && remaining > 0) {
+              const unpaid = inv.balance;
+              if (remaining >= unpaid) {
+                remaining -= unpaid;
+                return { ...inv, paidAmount: (inv.paidAmount || 0) + unpaid, balance: 0, status: 'Paid' };
+              } else {
+                const newBalance = inv.balance - remaining;
+                const newPaid = (inv.paidAmount || 0) + remaining;
+                remaining = 0;
+                return { ...inv, paidAmount: newPaid, balance: newBalance, status: 'Partial' };
+              }
             }
-          }
-          return inv;
-        });
+            return inv;
+          });
+          newTotalPaid += payAmount;
+          newOutstanding = Math.max(0, newOutstanding - payAmount);
+        }
 
         const newPayments = [
           {
@@ -447,14 +466,16 @@ export default function OutstandingLedger({ user }) {
             date: receipt.date || new Date().toISOString(),
             amount: payAmount,
             method: receipt.method,
+            status: receipt.status || 'Pending Verification',
             transactionRef: receipt.transactionRef,
-            notes: receipt.invoiceNumber ? `Cleared against ${receipt.invoiceNumber}` : 'Ledger settlement',
+            bankName: receipt.bankName || '',
+            chequeDate: receipt.chequeDate || null,
+            isPdc: Boolean(receipt.isPdc),
+            proofUrl: receipt.proofUrl || '',
+            notes: receipt.invoiceNumber ? `Against ${receipt.invoiceNumber}` : 'Ledger submission',
           },
           ...(prev.payments || []),
         ];
-
-        const newTotalPaid = (prev.totalPaid || 0) + payAmount;
-        const newOutstanding = Math.max(0, (prev.outstandingBalance || 0) - payAmount);
 
         return {
           ...prev,
@@ -466,7 +487,11 @@ export default function OutstandingLedger({ user }) {
       });
     }
 
-    showToast(`Payment of ${formatINR(receipt.amount)} received and reconciled successfully!`);
+    showToast(
+      isCleared
+        ? `Payment of ${formatINR(receipt.amount)} cleared and reconciled!`
+        : `${receipt.method === 'Cheque' ? 'Cheque' : 'Payment UTR'} (${formatINR(receipt.amount)}) submitted! Pending bank clearance.`
+    );
     setLastSyncTime(new Date());
   };
 
@@ -1566,21 +1591,32 @@ Rajkot, Gujarat`);
           >
             <div>
               <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#0c3d6c', fontWeight: 800 }}>
-                Cleared Payment Transactions History
+                Payment Submissions &amp; Clearing Ledger
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                Verified payments via UPI, Debit/Credit Card, Net Banking, and Bank Cheque.
+                Live status across UPI UTR, NEFT/RTGS, and CTS Cheque / PDC realization.
+                {pendingClearanceTotal > 0 && (
+                  <strong style={{ color: '#b45309', marginLeft: '6px' }}>
+                    • {formatINR(pendingClearanceTotal)} awaiting bank clearance
+                  </strong>
+                )}
               </p>
             </div>
 
             {/* Method Filter */}
-            <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '4px', borderRadius: '8px' }}>
-              {['All', 'UPI', 'Card', 'NetBanking', 'Cheque'].map((method) => {
-                const isSelected = paymentMethodFilter === method;
+            <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '4px', borderRadius: '8px', flexWrap: 'wrap', gap: '2px' }}>
+              {[
+                { key: 'All', label: 'All' },
+                { key: 'UPI', label: 'UPI' },
+                { key: 'Cheque', label: 'Cheque / PDC' },
+                { key: 'NetBanking', label: 'NEFT / Bank' },
+                { key: 'Cash', label: 'Cash' }
+              ].map((item) => {
+                const isSelected = paymentMethodFilter === item.key;
                 return (
                   <button
-                    key={method}
-                    onClick={() => setPaymentMethodFilter(method)}
+                    key={item.key}
+                    onClick={() => setPaymentMethodFilter(item.key)}
                     style={{
                       padding: '6px 12px',
                       borderRadius: '6px',
@@ -1593,7 +1629,7 @@ Rajkot, Gujarat`);
                       boxShadow: isSelected ? '0 2px 6px rgba(0,0,0,0.06)' : 'none'
                     }}
                   >
-                    {method}
+                    {item.label}
                   </button>
                 );
               })}
@@ -1605,23 +1641,27 @@ Rajkot, Gujarat`);
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-surface-elevated)', borderBottom: '2px solid var(--border-light)', color: '#475569' }}>
-                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Receipt / Payment ID</th>
-                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Payment Date</th>
-                  <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'right', verticalAlign: 'middle' }}>Amount Paid</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Receipt / Submission ID</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Date</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'right', verticalAlign: 'middle' }}>Amount</th>
                   <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'center', verticalAlign: 'middle' }}>Method</th>
-                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Reference / UTR No</th>
-                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Notes & Allocation</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'center', verticalAlign: 'middle' }}>Status</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Reference / UTR / Cheque No</th>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, verticalAlign: 'middle' }}>Notes &amp; Bank</th>
                   <th className="no-print" style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'center', verticalAlign: 'middle' }}>Receipt</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredPayments.length > 0 ? (
-                  filteredPayments.map((pmt, idx) => (
+                  filteredPayments.map((pmt, idx) => {
+                    const stMeta = getPaymentStatusMeta(pmt.status);
+                    const cleared = isPaymentCleared(pmt);
+                    return (
                     <tr
                       key={pmt.paymentId || idx}
                       style={{
                         borderBottom: '1px solid #f1f5f9',
-                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa'
+                        backgroundColor: pmt.status === 'Bounced' ? '#fff5f5' : idx % 2 === 0 ? '#ffffff' : '#fafafa'
                       }}
                     >
                       <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0c3d6c', fontFamily: 'monospace', verticalAlign: 'middle' }}>
@@ -1630,28 +1670,34 @@ Rajkot, Gujarat`);
                       <td style={{ padding: '12px 14px', color: '#64748b', verticalAlign: 'middle' }}>
                         {formatDate(pmt.date)}
                       </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 800, color: '#16a34a', verticalAlign: 'middle' }}>
+                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 800, color: cleared ? '#16a34a' : pmt.status === 'Bounced' ? '#dc2626' : '#0c3d6c', verticalAlign: 'middle' }}>
                         {formatINR(pmt.amount)}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: '16px',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            backgroundColor: '#f1f5f9',
-                            color: '#334155'
-                          }}
-                        >
-                          {pmt.method === 'UPI' ? '⚡ UPI' : pmt.method === 'Card' ? '💳 Card' : pmt.method === 'NetBanking' ? '🏛️ NetBank' : '📄 Cheque'}
+                        <span style={{ padding: '4px 10px', borderRadius: '16px', fontSize: '0.75rem', fontWeight: 700, backgroundColor: '#f1f5f9', color: '#334155', whiteSpace: 'nowrap' }}>
+                          {getMethodLabel(pmt.method)}{pmt.isPdc ? ' (PDC)' : ''}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 14px', textAlign: 'center', verticalAlign: 'middle' }}>
+                        <span style={{
+                          padding: '3px 9px', borderRadius: '14px', fontSize: '0.72rem', fontWeight: 800,
+                          backgroundColor: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}`, whiteSpace: 'nowrap'
+                        }}>
+                          {stMeta.label}
                         </span>
                       </td>
                       <td style={{ padding: '12px 14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#475569', verticalAlign: 'middle' }}>
-                        {pmt.transactionRef || '-'}
+                        <div>{pmt.transactionRef || '-'}</div>
+                        {pmt.proofUrl && (
+                          <a href={pmt.proofUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.72rem', fontFamily: 'sans-serif', fontWeight: 700, color: '#2563eb' }}>
+                            View Proof ↗
+                          </a>
+                        )}
                       </td>
                       <td style={{ padding: '12px 14px', fontSize: '0.82rem', color: '#64748b', verticalAlign: 'middle' }}>
-                        {pmt.notes || 'Reconciled FIFO settlement'}
+                        <div>{pmt.notes || 'FIFO settlement'}</div>
+                        {pmt.bankName && <div style={{ fontSize: '0.72rem', color: '#475569' }}>Bank: {pmt.bankName}</div>}
+                        {pmt.rejectionReason && <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 700 }}>Reason: {pmt.rejectionReason}</div>}
                       </td>
                       <td className="no-print" style={{ padding: '12px 14px', textAlign: 'center', verticalAlign: 'middle' }}>
                         <button
@@ -1674,10 +1720,11 @@ Rajkot, Gujarat`);
                         </button>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={7} style={{ padding: '30px', textAlign: 'center', color: '#94a3b8', verticalAlign: 'middle' }}>
+                    <td colSpan={8} style={{ padding: '30px', textAlign: 'center', color: '#94a3b8', verticalAlign: 'middle' }}>
                       No payment records found.
                     </td>
                   </tr>
@@ -1687,13 +1734,13 @@ Rajkot, Gujarat`);
                 <tfoot>
                   <tr style={{ backgroundColor: '#f1f5f9', borderTop: '2px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>
                     <td colSpan={2} style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
-                      Total Payments ({filteredPayments.length} {filteredPayments.length === 1 ? 'Transaction' : 'Transactions'})
+                      Cleared Total ({filteredPayments.filter(isPaymentCleared).length} / {filteredPayments.length} Entries)
                     </td>
                     <td style={{ padding: '12px 14px', textAlign: 'right', color: '#16a34a', verticalAlign: 'middle' }} className="tabular-nums">
-                      {formatINR(filteredPayments.reduce((sum, pmt) => sum + (pmt.amount || 0), 0))}
+                      {formatINR(filteredPayments.filter(isPaymentCleared).reduce((sum, pmt) => sum + (pmt.amount || 0), 0))}
                     </td>
-                    <td colSpan={4} style={{ padding: '12px 14px', textAlign: 'left', color: '#64748b', fontSize: '0.8rem' }}>
-                      Reconciled FIFO Payments
+                    <td colSpan={5} style={{ padding: '12px 14px', textAlign: 'left', color: '#64748b', fontSize: '0.8rem' }}>
+                      {pendingClearanceTotal > 0 ? `+ ${formatINR(pendingClearanceTotal)} pending bank realization` : 'Reconciled FIFO Payments'}
                     </td>
                   </tr>
                 </tfoot>
@@ -1704,37 +1751,46 @@ Rajkot, Gujarat`);
           {/* Mobile Payment History Smart Cards (Screens <= 768px) */}
           <div className="ledger-mobile-cards">
             {filteredPayments.length > 0 ? (
-              filteredPayments.map((pmt, idx) => (
+              filteredPayments.map((pmt, idx) => {
+                const stMeta = getPaymentStatusMeta(pmt.status);
+                const cleared = isPaymentCleared(pmt);
+                return (
                 <div
                   key={pmt.paymentId || idx}
                   style={{
                     backgroundColor: 'var(--bg-card)',
                     borderRadius: '12px',
                     padding: '14px',
-                    border: '1px solid var(--border-light)',
+                    border: `1px solid ${pmt.status === 'Bounced' ? '#fecaca' : 'var(--border-light)'}`,
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '8px',
                     boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 800, color: '#0c3d6c', fontFamily: 'monospace', fontSize: '0.88rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontWeight: 800, color: '#0c3d6c', fontFamily: 'monospace', fontSize: '0.86rem' }}>
                       {pmt.paymentId}
                     </span>
-                    <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#16a34a' }}>
+                    <span style={{ fontSize: '0.94rem', fontWeight: 800, color: cleared ? '#16a34a' : pmt.status === 'Bounced' ? '#dc2626' : '#0c3d6c' }}>
                       {formatINR(pmt.amount)}
                     </span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#64748b' }}>
-                    <span>Date: {formatDate(pmt.date)}</span>
-                    <span style={{ backgroundColor: '#f1f5f9', padding: '2px 8px', borderRadius: '12px', fontWeight: 700, color: '#334155' }}>
-                      {pmt.method === 'UPI' ? '⚡ UPI' : pmt.method === 'Card' ? '💳 Card' : pmt.method === 'NetBanking' ? '🏛️ NetBank' : '📄 Cheque'}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', color: '#64748b', flexWrap: 'wrap', gap: '4px' }}>
+                    <span>{formatDate(pmt.date)} • {getMethodLabel(pmt.method)}</span>
+                    <span style={{ backgroundColor: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}`, padding: '2px 8px', borderRadius: '12px', fontWeight: 800 }}>
+                      {stMeta.label}
                     </span>
                   </div>
                   {pmt.transactionRef && (
-                    <div style={{ fontSize: '0.74rem', color: '#475569', backgroundColor: 'var(--bg-surface-alt)', padding: '4px 8px', borderRadius: '4px', fontFamily: 'monospace' }}>
-                      Ref: {pmt.transactionRef}
+                    <div style={{ fontSize: '0.74rem', color: '#475569', backgroundColor: 'var(--bg-surface-alt)', padding: '4px 8px', borderRadius: '4px', fontFamily: 'monospace', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Ref: {pmt.transactionRef}</span>
+                      {pmt.proofUrl && <a href={pmt.proofUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700, color: '#2563eb' }}>Proof ↗</a>}
+                    </div>
+                  )}
+                  {pmt.rejectionReason && (
+                    <div style={{ fontSize: '0.74rem', color: '#dc2626', fontWeight: 700 }}>
+                      Reason: {pmt.rejectionReason}
                     </div>
                   )}
                   {pmt.notes && (
@@ -1743,7 +1799,8 @@ Rajkot, Gujarat`);
                     </div>
                   )}
                 </div>
-              ))
+                );
+              })
             ) : (
               <div style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
                 No payment transactions recorded.
@@ -1843,17 +1900,39 @@ Rajkot, Gujarat`);
                 <strong>{ledgerData.shopName} ({ledgerData.retailerMobile})</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#64748b' }}>Amount Cleared</span>
-                <strong style={{ fontSize: '1.1rem', color: '#16a34a' }}>{formatINR(selectedReceipt.amount)}</strong>
+                <span style={{ color: '#64748b' }}>Amount</span>
+                <strong style={{ fontSize: '1.1rem', color: isPaymentCleared(selectedReceipt) ? '#16a34a' : '#0c3d6c' }}>{formatINR(selectedReceipt.amount)}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#64748b' }}>Verification Status</span>
+                <span style={{
+                  padding: '2px 8px', borderRadius: '10px', fontSize: '0.75rem', fontWeight: 800,
+                  backgroundColor: getPaymentStatusMeta(selectedReceipt.status).bg,
+                  color: getPaymentStatusMeta(selectedReceipt.status).color
+                }}>
+                  {getPaymentStatusMeta(selectedReceipt.status).label}
+                </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748b' }}>Payment Mode</span>
-                <strong>{selectedReceipt.method}</strong>
+                <strong>{getMethodLabel(selectedReceipt.method)}{selectedReceipt.isPdc ? ' (PDC)' : ''}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748b' }}>Reference / UTR</span>
                 <span style={{ fontFamily: 'monospace' }}>{selectedReceipt.transactionRef || '-'}</span>
               </div>
+              {selectedReceipt.bankName && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#64748b' }}>Drawer Bank</span>
+                  <span>{selectedReceipt.bankName}</span>
+                </div>
+              )}
+              {selectedReceipt.proofUrl && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#64748b' }}>Attached Proof</span>
+                  <a href={selectedReceipt.proofUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700, color: '#2563eb' }}>Open Proof Photo ↗</a>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748b' }}>Date & Time</span>
                 <span>{new Date(selectedReceipt.date).toLocaleString('en-IN')}</span>

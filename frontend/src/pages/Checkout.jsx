@@ -138,6 +138,7 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
   const outstandingBalance = ledgerInfo?.outstandingBalance || 0;
   const availableCredit = Math.max(0, creditLimit - outstandingBalance);
   const exceedsCredit = summary.grandTotal > availableCredit;
+  const isBillingHold = Boolean(ledgerInfo?.isBillingHold);
 
   const formatINR = (val) => `₹${(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -195,7 +196,7 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
     } catch (_) {}
   };
 
-  const submitOrderToServer = async ({ paymentStatus, paymentMethod, paymentRef = '', paidAmount = 0 }) => {
+  const submitOrderToServer = async ({ paymentStatus, paymentMethod, paymentRef = '', paidAmount = 0, paymentProof = null }) => {
     setIsSubmitting(true);
     setErrorMsg('');
     persistCheckoutAddress();
@@ -214,6 +215,7 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
       paymentMethod,
       paymentRef,
       paidAmount,
+      ...(paymentProof ? { paymentProof } : {}),
       orderNotes: orderNotes.trim(),
       paymentStatus,
       orderStatus: 'Booked',
@@ -294,11 +296,25 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
 
   const handleGatewaySuccess = (receipt) => {
     setIsPaymentModalOpen(false);
+    const isActuallyCleared = receipt?.status === 'Cleared';
+    const nextPayStatus = isActuallyCleared
+      ? 'Paid'
+      : receipt?.status || (receipt?.method === 'Cheque' ? 'In Clearing' : 'Pending Verification');
+
     submitOrderToServer({
-      paymentStatus: 'Paid',
+      paymentStatus: nextPayStatus,
       paymentMethod: receipt?.method || 'UPI',
       paymentRef: receipt?.transactionRef || receipt?.paymentId || '',
-      paidAmount: receipt?.amount || summary.grandTotal
+      paidAmount: isActuallyCleared ? (receipt?.amount || summary.grandTotal) : 0,
+      paymentProof: {
+        paymentId: receipt?.paymentId || '',
+        bankName: receipt?.bankName || '',
+        ifscCode: receipt?.ifscCode || '',
+        chequeDate: receipt?.chequeDate || null,
+        isPdc: Boolean(receipt?.isPdc),
+        proofUrl: receipt?.proofUrl || '',
+        submittedAmount: receipt?.amount || summary.grandTotal
+      }
     });
   };
 
@@ -658,6 +674,11 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
                     <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-medium)' }}>
                       Invoice automatically added to your Chemist Ledger with 21-day settlement window.
                     </p>
+                    {isBillingHold && (
+                      <div style={{ marginTop: '6px', fontSize: '0.75rem', color: '#dc2626', fontWeight: '800', backgroundColor: '#fef2f2', padding: '6px 8px', borderRadius: '6px', border: '1px solid #fecaca' }}>
+                        🚫 Billing Hold Active: {ledgerInfo?.holdReason || 'Clear overdue/bounced balance or choose Pay via UPI/NEFT.'}
+                      </div>
+                    )}
                     {exceedsCredit && (
                       <div style={{ marginTop: '6px', fontSize: '0.75rem', color: '#b91c1c', fontWeight: '700' }}>
                         ⚠️ Order exceeds available credit ({formatINR(availableCredit)}). Accounts desk may request partial settlement before dispatch, or pay online now.
@@ -689,14 +710,14 @@ export default function Checkout({ cartItems = [], updateQuantity, removeFromCar
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: '800', fontSize: '0.92rem', color: 'var(--text-dark)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Landmark size={15} color="#16a34a" /> Pay Now Online (UPI / QR / Card / NetBanking / NEFT)
+                        <Landmark size={15} color="#16a34a" /> Pay via UPI QR / NEFT / Cheque (PDC)
                       </span>
                       <span style={{ fontSize: '0.72rem', fontWeight: '800', padding: '2px 8px', borderRadius: '10px', backgroundColor: '#dcfce7', color: '#15803d' }}>
-                        Instant Priority Dispatch
+                        Zero-Fee Priority Dispatch
                       </span>
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-medium)' }}>
-                      Pay securely via GPay, PhonePe, Paytm UPI, Corporate Card, or NetBanking &amp; receive instant Paid GST Invoice.
+                      Scan Kotak UPI QR &amp; submit 12-digit UTR, transfer via NEFT/RTGS, or log your Cheque / PDC details with photo proof for verification.
                     </p>
                   </div>
                 </label>

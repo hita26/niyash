@@ -4,6 +4,7 @@ import App from './App.jsx';
 import './index.css';
 import './styles/ui-upgrades.css';
 import { initGlobalHaptics } from './utils/hapticEngine';
+import './hooks/usePwaInstall';
 
 // Initialize Global Haptic Touch Engine for PWA & Mobile Web
 initGlobalHaptics();

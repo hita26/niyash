@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Drawer } from 'vaul';
 import { 
   ShoppingBag, Search, Phone, Mail, ChevronDown, ChevronRight, Menu, X, User, LogOut, LogIn, ShieldCheck, FileText, Zap,
   Package, Flame, CreditCard, Factory, Handshake, Users, PhoneCall, Shield,
   ArrowRight, MessageCircle, ExternalLink, Lock, Info, Building2, Store, Sparkles, RefreshCw, Globe,
-  Edit2, Crown
+  Edit2, Crown, Download
 } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
+import MobileSubHeader from './MobileSubHeader';
 import { useLanguage, LanguageSelector } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import { cleanPharmaText, getEffectiveMrp, getEffectivePtr } from '../utils/pricing';
 
 function Header({ 
@@ -26,6 +28,7 @@ function Header({
 }) {
   const { t, language } = useLanguage();
   const { isDark } = useTheme();
+  const { isStandalone, canInstall, triggerInstall } = usePwaInstall();
   const brandLogo = isDark ? '/logo-dark.png' : '/logo.jpg';
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -142,47 +145,19 @@ function Header({
   const chemistName = user?.companyName || user?.company || user?.name || 'Haritas Pharma';
   const chemistInitial = chemistName.split(' ')[0];
 
-  // Bulletproof Body Scroll Lock when Mobile Drawer is Open (prevents underlying webpage scroll on iOS & Android)
-  useEffect(() => {
-    if (isMobileMenuOpen) {
-      const scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
-      document.body.style.position = 'fixed';
-      document.body.style.top = `-${scrollY}px`;
-      document.body.style.left = '0';
-      document.body.style.right = '0';
-      document.body.style.width = '100%';
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-      document.body.setAttribute('data-scroll-locked', scrollY.toString());
-    } else {
-      const savedScroll = document.body.getAttribute('data-scroll-locked');
-      document.body.style.position = '';
-      document.body.style.top = '';
-      document.body.style.left = '';
-      document.body.style.right = '';
-      document.body.style.width = '';
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      if (savedScroll !== null) {
-        window.scrollTo(0, parseInt(savedScroll, 10));
-        document.body.removeAttribute('data-scroll-locked');
-      }
+  const openChemistPortal = () => {
+    setIsMobileMenuOpen(false);
+    if (!user) {
+      onOpenAuth();
+      return;
     }
-    return () => {
-      const savedScroll = document.body.getAttribute('data-scroll-locked');
-      document.body.style.position = '';
-      document.body.style.top = '';
-      document.body.style.left = '';
-      document.body.style.right = '';
-      document.body.style.width = '';
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      if (savedScroll !== null) {
-        window.scrollTo(0, parseInt(savedScroll, 10));
-        document.body.removeAttribute('data-scroll-locked');
-      }
-    };
-  }, [isMobileMenuOpen]);
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
+    if (isStandalone || isMobileViewport) {
+      navigate('/dashboard');
+    } else {
+      window.open('/dashboard', '_blank');
+    }
+  };
 
   // Handle escape key to close menus
   useEffect(() => {
@@ -258,6 +233,7 @@ function Header({
         backgroundColor: 'var(--bg-surface, #ffffff)',
         borderBottom: '1px solid var(--border-light, #e2e8f0)' 
       }}>
+        <div className="np-ios-statusbar-cap" aria-hidden="true" />
         <div className="container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', gap: '16px' }}>
           {/* Brand Logo & Compliance Badges */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -501,6 +477,7 @@ function Header({
   if (isB2B) {
     return (
       <header className="b2b-header-shell" style={{ width: '100%', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(0,0,0,0.08)', backgroundColor: 'var(--bg-surface)' }}>
+        <div className="np-ios-statusbar-cap" aria-hidden="true" />
         
         {/* Main Workstation Header Bar - STRICT SINGLE LINE ENTERPRISE B2B BAR */}
         <div style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', padding: '10px 16px' }}>
@@ -1087,79 +1064,136 @@ function Header({
           </div>
         </div>
 
-        {/* Chemist Mobile Drawer */}
-        {isMobileMenuOpen && createPortal(
-          <div style={{ position: 'fixed', inset: 0, zIndex: 999999, display: 'flex', overflow: 'hidden' }}>
-            <div 
-              style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)' }}
-              onClick={() => setIsMobileMenuOpen(false)}
-              onTouchMove={(e) => e.preventDefault()}
-            />
-            <div className="mobile-nav-drawer" style={{
-              position: 'relative',
-              marginLeft: 'auto',
-              width: 'min(88vw, 360px)',
-              backgroundColor: 'var(--bg-card, #ffffff)',
-              color: 'var(--text-dark)',
-              height: '100dvh',
-              maxHeight: '100dvh',
-              boxShadow: '-8px 0 35px rgba(0,0,0,0.3)',
-              display: 'flex',
-              flexDirection: 'column',
-              padding: 'max(20px, env(safe-area-inset-top, 20px)) 16px calc(140px + env(safe-area-inset-bottom, 24px)) 16px',
-              overflowY: 'auto',
-              WebkitOverflowScrolling: 'touch',
-              gap: '12px'
-            }}>
+        {/* Chemist Mobile Drawer (Native Swipeable Vaul Sheet) */}
+        <Drawer.Root
+          direction="right"
+          open={isMobileMenuOpen}
+          onOpenChange={setIsMobileMenuOpen}
+          shouldScaleBackground={false}
+        >
+          <Drawer.Portal>
+            <Drawer.Overlay className="np-vaul-overlay np-vaul-side-overlay" />
+            <Drawer.Content
+              className="mobile-nav-drawer np-vaul-side-drawer"
+              aria-label="B2B Workstation Navigation Menu"
+            >
+              <Drawer.Title className="np-sr-only">B2B Workstation Navigation</Drawer.Title>
+              <Drawer.Description className="np-sr-only">
+                Chemist portal links, wholesale ordering, ledger, and account controls
+              </Drawer.Description>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-light)' }}>
                 <span style={{ fontWeight: '800', color: 'var(--primary-blue)', fontSize: '1rem' }}>{t('nav.b2bWorkstation', 'B2B Workstation')}</span>
-                <button onClick={() => setIsMobileMenuOpen(false)} style={{ width: '40px', height: '40px', borderRadius: '50%', border: '1px solid var(--border-light)', background: 'var(--bg-main)', color: 'var(--text-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }} aria-label="Close menu"><X size={20} /></button>
+                <button type="button" onClick={() => setIsMobileMenuOpen(false)} style={{ width: '40px', height: '40px', borderRadius: '50%', border: '1px solid var(--border-light)', background: 'var(--bg-main)', color: 'var(--text-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }} aria-label="Close menu"><X size={20} /></button>
               </div>
 
               {/* Chemist Profile Card in mobile */}
-              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '0.72rem', color: '#059669', fontWeight: '800', textTransform: 'uppercase' }}>● {t('retailerDashboard.verifiedPartner', 'Verified Retailer')}</div>
-                <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#064e3b', marginTop: '2px' }}>{chemistName}</div>
-                <div style={{ fontSize: '0.78rem', color: '#065f46', marginTop: '2px' }}>👤 {user?.name || 'Hari Patel'}</div>
+              <div style={{ backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '12px', padding: '12px' }}>
+                <div style={{ fontSize: '0.72rem', color: isDark ? '#34d399' : '#059669', fontWeight: '800', textTransform: 'uppercase' }}>● {t('retailerDashboard.verifiedPartner', 'Verified Retailer')}</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-dark)', marginTop: '2px' }}>{chemistName}</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-medium)', marginTop: '2px' }}>👤 {user?.name || 'Verified Partner'}</div>
+              </div>
+
+              {/* Quick Cart & Command Search Buttons inside Drawer */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    onOpenCart?.();
+                  }}
+                  style={{
+                    padding: '10px 10px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(234, 88, 12, 0.35)',
+                    background: cartCount > 0 ? '#ea580c' : 'var(--bg-surface-alt)',
+                    color: cartCount > 0 ? '#ffffff' : 'var(--text-dark)',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <ShoppingBag size={16} /> Cart ({cartCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    openCommandPalette();
+                  }}
+                  style={{
+                    padding: '10px 10px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-light)',
+                    background: 'var(--bg-surface-alt)',
+                    color: 'var(--text-dark)',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Search size={16} /> Quick Search
+                </button>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <Link to="/dashboard" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: '#0c3d6c', textDecoration: 'none', backgroundColor: '#eff6ff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/dashboard" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: 'var(--primary-blue)', textDecoration: 'none', backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#eff6ff', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <ShieldCheck size={18} color="#2563eb" /> {t('nav.dashboard', 'B2B Dashboard')}
                 </Link>
-                <Link to="/quick-order" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: '#ea580c', textDecoration: 'none', backgroundColor: '#fff7ed', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/quick-order" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: '#ea580c', textDecoration: 'none', backgroundColor: isDark ? 'rgba(234, 88, 12, 0.12)' : '#fff7ed', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Zap size={18} color="#ea580c" /> {t('nav.quickOrder', 'Quick Order Pad')}
                 </Link>
-                <Link to="/outstanding" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: '#0c3d6c', textDecoration: 'none', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/outstanding" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: 'var(--text-dark)', textDecoration: 'none', backgroundColor: 'var(--bg-surface-alt)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <FileText size={18} color="#3b82f6" /> {t('nav.ledger', 'Ledger & GST Invoices')}
                 </Link>
-                <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: '#475569', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-medium)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Package size={18} /> {t('nav.products', 'Wholesale Products')}
                 </Link>
-                <Link to="/companies" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: '#475569', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/companies" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-medium)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Building2 size={18} /> {t('nav.companies', 'Companies & Brands')}
                 </Link>
-                <Link to="/news" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: '#475569', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link to="/news" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-medium)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Sparkles size={18} color="#ea580c" /> {t('nav.marginSchemes', 'Margin Schemes')}
                 </Link>
-                <Link to="/" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: '#475569', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span>🌐</span> {t('nav.publicSite', 'Exit to Public Website')}
+                {canInstall && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      triggerInstall();
+                    }}
+                    style={{ padding: '10px', borderRadius: '8px', fontWeight: '700', color: '#2563eb', backgroundColor: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.25)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+                  >
+                    <Download size={18} /> Install Mobile App
+                  </button>
+                )}
+                <Link to="/" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-medium)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Globe size={18} color="#0284c7" /> {t('nav.publicSite', 'Exit to Public Website')}
                 </Link>
               </div>
 
-              <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
+              <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid var(--border-light)' }}>
                 <button 
+                  type="button"
                   onClick={() => { setIsMobileMenuOpen(false); onLogout(); navigate('/', { replace: true }); }}
-                  style={{ width: '100%', padding: '11px', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  style={{ width: '100%', padding: '11px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(220, 38, 38, 0.14)' : '#fef2f2', border: '1px solid rgba(220, 38, 38, 0.3)', color: '#dc2626', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                 >
                   <LogOut size={16} /> {t('nav.logout', 'Sign Out')}
                 </button>
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+            </Drawer.Content>
+          </Drawer.Portal>
+        </Drawer.Root>
 
+        <MobileSubHeader isStandalone={isStandalone} cartCount={cartCount} onOpenCart={onOpenCart} />
       </header>
     );
   }
@@ -1170,6 +1204,7 @@ function Header({
   // =========================================================================
   return (
     <header className="public-header-shell" style={{ width: '100%', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(0,0,0,0.06)', backgroundColor: 'var(--bg-surface)' }}>
+      <div className="np-ios-statusbar-cap" aria-hidden="true" />
       {/* Main Branding Header */}
       <div className="main-header">
         <div className="container main-header-content">
@@ -1392,13 +1427,8 @@ function Header({
 
             {/* PUBLIC WEBSITE ACCESS: Strictly Clean Chemist Login / Register Button (Desktop Only) */}
             <button 
-              onClick={() => {
-                if (user) {
-                  window.open('/dashboard', '_blank');
-                } else {
-                  onOpenAuth();
-                }
-              }}
+              type="button"
+              onClick={openChemistPortal}
               className="chemist-header-btn hide-mobile"
               aria-label="Open Chemist Login or Portal"
               style={{ height: '38px', boxSizing: 'border-box' }}
@@ -1505,49 +1535,24 @@ function Header({
         </div>
       </nav>
 
-      {/* Mobile Drawer Menu via Portal */}
-      {isMobileMenuOpen && createPortal(
-        <div style={{ position: 'fixed', inset: 0, zIndex: 999999, display: 'flex', overflow: 'hidden' }}>
-          <div 
-            onClick={() => setIsMobileMenuOpen(false)}
-            onTouchMove={(e) => e.preventDefault()}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.65)',
-              backdropFilter: 'blur(4px)',
-              zIndex: 999998
-            }}
-            aria-hidden="true"
-          />
-
-          <div 
-            className="mobile-nav-drawer"
-            style={{
-              position: 'relative', 
-              marginLeft: 'auto',
-              width: 'min(88vw, 380px)', 
-              height: '100dvh',
-              maxHeight: '100dvh',
-              backgroundColor: 'var(--bg-card)', 
-              color: 'var(--text-dark)',
-              zIndex: 999999, 
-              overflowY: 'auto', 
-              WebkitOverflowScrolling: 'touch',
-              paddingTop: 'max(20px, env(safe-area-inset-top, 20px))', 
-              paddingBottom: 'calc(140px + env(safe-area-inset-bottom, 24px))', 
-              paddingLeft: 'max(18px, env(safe-area-inset-left, 18px))',
-              paddingRight: 'max(18px, env(safe-area-inset-right, 18px))',
-              display: 'flex', 
-              flexDirection: 'column', 
-              gap: '12px',
-              borderLeft: '1px solid var(--border-light)',
-              boxShadow: '-8px 0 35px rgba(0,0,0,0.25)'
-            }}
-            role="dialog"
-            aria-modal="true"
+      {/* Mobile Drawer Menu (Native Swipeable Vaul Sheet) */}
+      <Drawer.Root
+        direction="right"
+        open={isMobileMenuOpen}
+        onOpenChange={setIsMobileMenuOpen}
+        shouldScaleBackground={false}
+      >
+        <Drawer.Portal>
+          <Drawer.Overlay className="np-vaul-overlay np-vaul-side-overlay" />
+          <Drawer.Content
+            className="mobile-nav-drawer np-vaul-side-drawer"
             aria-label="Mobile Navigation Menu"
           >
+            <Drawer.Title className="np-sr-only">Mobile Navigation Menu</Drawer.Title>
+            <Drawer.Description className="np-sr-only">
+              Navigate Niyansh Pharma catalog, chemist login, services, and WhatsApp wholesale desk
+            </Drawer.Description>
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-light)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <img src={brandLogo} alt="Niyansh Pharma" style={{ height: '48px', width: 'auto', borderRadius: '4px', objectFit: 'contain' }} />
@@ -1557,6 +1562,7 @@ function Header({
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setIsMobileMenuOpen(false)} 
                 style={{ width: '38px', height: '38px', borderRadius: '50%', backgroundColor: 'var(--bg-main)', border: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-medium)', cursor: 'pointer' }}
                 aria-label="Close navigation menu"
@@ -1567,14 +1573,8 @@ function Header({
 
             {/* Chemist / B2B Wholesale Portal Access Button */}
             <button 
-              onClick={() => {
-                setIsMobileMenuOpen(false);
-                if (user) {
-                  window.open('/dashboard', '_blank');
-                } else {
-                  onOpenAuth();
-                }
-              }}
+              type="button"
+              onClick={openChemistPortal}
               className="btn btn-primary"
               style={{
                 width: '100%',
@@ -1593,53 +1593,133 @@ function Header({
               }}
             >
               <LogIn size={17} />
-              <span>{t('nav.login', 'Chemist Login / Register')}</span>
+              <span>{user ? t('nav.dashboard', 'Open B2B Portal') : t('nav.login', 'Chemist Login / Register')}</span>
             </button>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <Link to="/" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Store size={17} color="var(--primary-blue)" /> {t('nav.home', 'Home')}
+            {/* Quick Cart & Quick Search Row */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  onOpenCart?.();
+                }}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(234, 88, 12, 0.35)',
+                  background: cartCount > 0 ? '#ea580c' : 'var(--bg-surface-alt)',
+                  color: cartCount > 0 ? '#ffffff' : 'var(--text-dark)',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                <ShoppingBag size={16} /> Cart ({cartCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  openCommandPalette();
+                }}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-light)',
+                  background: 'var(--bg-surface-alt)',
+                  color: 'var(--text-dark)',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Search size={16} /> Quick Search
+              </button>
+            </div>
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  triggerInstall();
+                }}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  fontWeight: '700',
+                  fontSize: '0.86rem',
+                  background: 'rgba(37, 99, 235, 0.1)',
+                  color: '#2563eb',
+                  border: '1px solid rgba(37, 99, 235, 0.25)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Download size={16} /> Install Niyansh Pharma App
+              </button>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <Link to="/" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                <Store size={16} color="var(--primary-blue)" /> {t('nav.home', 'Home')}
               </Link>
-              <Link to="/our-products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '700', color: 'var(--primary-color)', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Link to="/our-products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '700', color: 'var(--primary-color)', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.9rem' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Sparkles size={17} color="#16a34a" /> {t('nav.ourProducts', 'Our Products')}
+                  <Sparkles size={16} color="#16a34a" /> {t('nav.ourProducts', 'Our Products')}
                 </span>
-                <span style={{ fontSize: '0.68rem', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: '800', padding: '1px 6px', borderRadius: '10px' }}>Exclusive</span>
+                <span style={{ fontSize: '0.66rem', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: '800', padding: '1px 6px', borderRadius: '10px' }}>Exclusive</span>
               </Link>
-              <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Package size={17} color="var(--primary-blue)" /> {t('nav.products', 'All Products Catalog')}
+              <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                <Package size={16} color="var(--primary-blue)" /> {t('nav.products', 'All Products Catalog')}
               </Link>
-              <Link to="/companies" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Building2 size={17} color="var(--primary-blue)" /> {t('nav.companies', 'Companies & Brands')}
+              <Link to="/companies" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                <Building2 size={16} color="var(--primary-blue)" /> {t('nav.companies', 'Companies & Brands')}
               </Link>
-              <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Info size={17} color="var(--primary-blue)" /> {t('nav.about', 'About Us')}
+              <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                <Info size={16} color="var(--primary-blue)" /> {t('nav.about', 'About Us')}
               </Link>
               
               {/* Corporate Services Group */}
-              <div style={{ marginTop: '6px', paddingTop: '8px', borderTop: '1px solid var(--border-light)' }}>
-                <div style={{ padding: '4px 12px', fontSize: '0.74rem', fontWeight: '800', color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+              <div style={{ marginTop: '4px', paddingTop: '6px', borderTop: '1px solid var(--border-light)' }}>
+                <div style={{ padding: '2px 10px 4px', fontSize: '0.7rem', fontWeight: '800', color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
                   {t('nav.services', 'Services & Opportunities')}
                 </div>
-                <Link to="/manufacturing" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '9px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                  <Factory size={16} color="#0284c7" /> {t('services.contractManufacturing', 'Manufacturing')}
+                <Link to="/manufacturing" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '7px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                  <Factory size={15} color="#0284c7" /> {t('services.contractManufacturing', 'Manufacturing')}
                 </Link>
-                <Link to="/partner" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '9px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                  <Handshake size={16} color="#059669" /> {t('services.distributionSupply', 'Business With Us')}
+                <Link to="/partner" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '7px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                  <Handshake size={15} color="#059669" /> {t('services.distributionSupply', 'Business With Us')}
                 </Link>
-                <Link to="/supplier" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '9px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                  <Shield size={16} color="#d97706" /> {t('services.thirdPartyManufacturing', 'Supplier Registration')}
+                <Link to="/supplier" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '7px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                  <Shield size={15} color="#d97706" /> {t('services.thirdPartyManufacturing', 'Supplier Registration')}
                 </Link>
-                <Link to="/career" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '9px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                  <Users size={16} color="#7c3aed" /> {t('nav.career', 'Career With Us')}
+                <Link to="/career" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '7px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                  <Users size={15} color="#7c3aed" /> {t('nav.career', 'Career With Us')}
                 </Link>
-                <Link to="/news" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '9px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                  <Sparkles size={16} color="#ea580c" /> {t('nav.marginSchemes', 'Margin Schemes & Bulletins')}
+                <Link to="/news" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '7px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                  <Sparkles size={15} color="#ea580c" /> {t('nav.marginSchemes', 'Margin Schemes & Bulletins')}
                 </Link>
               </div>
 
-              <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '11px 12px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', borderTop: '1px solid var(--border-light)' }}>
-                <PhoneCall size={17} color="var(--primary-blue)" /> {t('nav.contact', 'Contact & Support')}
+              <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-dark)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', borderTop: '1px solid var(--border-light)', fontSize: '0.88rem' }}>
+                <PhoneCall size={16} color="var(--primary-blue)" /> {t('nav.contact', 'Contact & Support')}
+              </Link>
+
+              <Link to="/admin" onClick={() => setIsMobileMenuOpen(false)} style={{ padding: '8px 10px', borderRadius: '8px', fontWeight: '600', color: 'var(--text-medium)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
+                <ShieldCheck size={16} color="var(--primary-blue)" /> Admin Console
               </Link>
 
               {/* Direct WhatsApp Helpline in Drawer */}
@@ -1652,9 +1732,9 @@ function Header({
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  backgroundColor: '#ecfdf5',
-                  color: '#059669',
-                  border: '1px solid #a7f3d0',
+                  backgroundColor: isDark ? 'rgba(5, 150, 105, 0.14)' : '#ecfdf5',
+                  color: isDark ? '#34d399' : '#059669',
+                  border: '1px solid rgba(5, 150, 105, 0.35)',
                   padding: '9px 12px',
                   borderRadius: '8px',
                   fontSize: '0.86rem',
@@ -1670,10 +1750,11 @@ function Header({
             <div style={{ marginTop: 'auto', paddingTop: '15px', borderTop: '1px solid var(--border-light)', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-light)' }}>
               <span>© {new Date().getFullYear()} Niyansh Pharma B2B</span>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+
+      <MobileSubHeader isStandalone={isStandalone} cartCount={cartCount} onOpenCart={onOpenCart} />
     </header>
   );
 }

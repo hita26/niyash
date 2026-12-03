@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { Drawer } from 'vaul';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import ProductCard from '../components/ProductCard';
 import SkeletonLoader from '../components/SkeletonLoader';
@@ -24,6 +25,22 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
   
   // Mobile filter drawer state
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [isMobileFilterSheet, setIsMobileFilterSheet] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 992px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 992px)');
+    const onChange = (e) => setIsMobileFilterSheet(e.matches);
+    try {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    } catch (_) {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }
+  }, []);
   
   // Filtering states (arrays for checkboxes)
   const [selectedCategories, setSelectedCategories] = useState([]);
@@ -440,188 +457,237 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
     return items;
   };
 
+  const filterFieldsContent = (
+    <>
+      {/* Categories filter */}
+      <div style={{ marginBottom: '22px', borderBottom: '1px solid var(--border-light)', paddingBottom: '18px' }}>
+        <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700' }}>{t('nav.categories', 'Categories')}</h4>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {categories.map((cat, i) => (
+            <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedCategories.includes(cat) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedCategories.includes(cat) ? '600' : '400' }}>
+              <input
+                type="checkbox"
+                checked={selectedCategories.includes(cat)}
+                onChange={() => handleCheckboxChange('category', selectedCategories, setSelectedCategories, cat)}
+                style={{ accentColor: 'var(--primary-blue)', width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <span>{translateCategory(cat)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Companies filter */}
+      <div style={{ marginBottom: '22px', borderBottom: '1px solid var(--border-light)', paddingBottom: '18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+          <h4 style={{ fontSize: '0.92rem', color: 'var(--text-dark)', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Building2 size={15} color="var(--primary-blue)" /> {t('nav.companies', 'Pharma Companies')}
+          </h4>
+          <Link to="/companies" style={{ fontSize: '0.74rem', color: 'var(--primary-blue)', fontWeight: '700', textDecoration: 'none' }}>
+            {t('common.viewAll', 'All Companies →')}
+          </Link>
+        </div>
+
+        {/* Quick Search inside company filter */}
+        <div style={{ position: 'relative', marginBottom: '10px' }}>
+          <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-light)' }} />
+          <input 
+            type="text"
+            placeholder={t('products.searchCompaniesPlaceholder', 'Search companies...')}
+            value={companySearchTerm}
+            onChange={(e) => setCompanySearchTerm(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '7px 10px 7px 30px',
+              fontSize: '0.82rem',
+              borderRadius: '8px',
+              border: '1px solid var(--border-medium)',
+              backgroundColor: 'var(--bg-surface-alt)',
+              color: 'var(--text-dark)'
+            }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '180px', overflowY: 'auto', paddingRight: '5px' }}>
+          {filteredCompaniesList.map((comp, i) => (
+            <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', cursor: 'pointer', color: selectedCompanies.includes(comp) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedCompanies.includes(comp) ? '700' : '400' }}>
+              <input
+                type="checkbox"
+                checked={selectedCompanies.includes(comp)}
+                onChange={() => handleCheckboxChange('company', selectedCompanies, setSelectedCompanies, comp)}
+                style={{ accentColor: 'var(--primary-blue)', width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{comp}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Price Slider Filter */}
+      <div style={{ marginBottom: '22px', borderBottom: '1px solid var(--border-light)', paddingBottom: '18px' }}>
+        <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700', display: 'flex', justifyContent: 'space-between' }}>
+          <span>{t('productDetail.wholesaleRate', 'Wholesale Price')}</span>
+          <span style={{ color: 'var(--primary-blue)', fontWeight: '700' }} className="tabular-nums">≤ ₹{maxPrice}</span>
+        </h4>
+        <input 
+          type="range" 
+          min="5" 
+          max="2000" 
+          step="10"
+          value={maxPrice}
+          onChange={handlePriceChange}
+          style={{ width: '100%', accentColor: 'var(--primary-blue)', cursor: 'pointer' }}
+          aria-label="Price range filter"
+        />
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-light)', marginTop: '4px' }}>
+          <span>₹5</span>
+          <span>₹2,000</span>
+        </div>
+      </div>
+
+      {/* Brands filter */}
+      <div style={{ marginBottom: '22px', borderBottom: '1px solid var(--border-light)', paddingBottom: '18px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+          <h4 style={{ fontSize: '0.92rem', margin: 0, color: 'var(--text-dark)', fontWeight: '700' }}>{t('hero.featuredBrands', 'Brands')}</h4>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>({brands.length})</span>
+        </div>
+        <div style={{ position: 'relative', marginBottom: '8px' }}>
+          <Search size={13} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-light)' }} />
+          <input
+            type="text"
+            placeholder="Search brands..."
+            value={brandSearchTerm}
+            onChange={(e) => setBrandSearchTerm(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '5px 8px 5px 26px',
+              fontSize: '0.78rem',
+              borderRadius: '8px',
+              border: '1px solid var(--border-medium)',
+              backgroundColor: 'var(--bg-surface-alt)',
+              color: 'var(--text-dark)',
+              outline: 'none',
+              boxSizing: 'border-box'
+            }}
+          />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '180px', overflowY: 'auto', paddingRight: '5px' }}>
+          {filteredBrandsList.map((br, i) => (
+            <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedBrands.includes(br) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedBrands.includes(br) ? '600' : '400' }}>
+              <input
+                type="checkbox"
+                checked={selectedBrands.includes(br)}
+                onChange={() => handleCheckboxChange('brand', selectedBrands, setSelectedBrands, br)}
+                style={{ accentColor: 'var(--primary-blue)', width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <span>{br}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Formulation Forms Filter */}
+      <div>
+        <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700' }}>{t('productDetail.dosageForm', 'Formulation Form')}</h4>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '160px', overflowY: 'auto', paddingRight: '5px' }}>
+          {forms.map((fr, i) => (
+            <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedForms.includes(fr) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedForms.includes(fr) ? '600' : '400' }}>
+              <input
+                type="checkbox"
+                checked={selectedForms.includes(fr)}
+                onChange={() => handleCheckboxChange('form', selectedForms, setSelectedForms, fr)}
+                style={{ accentColor: 'var(--primary-blue)', width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <span>{translateDosageForm(fr)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div className="section animate-fade-in products-page-container" style={{ backgroundColor: 'var(--bg-main)', minHeight: '80vh', paddingTop: '14px', paddingBottom: '48px' }}>
       <div className="container products-layout">
         
-        {/* Mobile Filter Drawer Backdrop */}
-        {showMobileFilters && (
-          <div 
-            className="mobile-filter-backdrop" 
-            onClick={() => setShowMobileFilters(false)}
-            aria-hidden="true"
-          />
-        )}
+        {/* Native Swipeable Mobile Bottom-Sheet Filter Drawer (<= 992px) */}
+        {isMobileFilterSheet ? (
+          <Drawer.Root
+            open={showMobileFilters}
+            onOpenChange={setShowMobileFilters}
+            shouldScaleBackground={false}
+          >
+            <Drawer.Portal>
+              <Drawer.Overlay className="np-vaul-overlay" />
+              <Drawer.Content className="np-vaul-drawer np-filter-vaul-drawer" aria-label="Product Filters">
+                <div className="np-vaul-handle-wrap">
+                  <div className="np-vaul-handle" />
+                </div>
+                <Drawer.Title className="np-sr-only">Catalog Filters</Drawer.Title>
+                <Drawer.Description className="np-sr-only">
+                  Filter medicines by category, company, brand, price, and dosage form
+                </Drawer.Description>
 
-        {/* Left Filters Sidebar */}
-        <aside className={`catalog-filter-sidebar ${showMobileFilters ? 'open' : ''}`}>
-          <div className="card" style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-light)', paddingBottom: '10px' }}>
-              <h3 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Filter size={16} /> {t('common.filter', 'Filters')} {activeFilterCount > 0 && <span style={{ fontSize: '0.75rem', backgroundColor: 'var(--primary-blue)', color: '#ffffff', borderRadius: '10px', padding: '1px 7px' }}>{activeFilterCount}</span>}
-              </h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 18px 12px', borderBottom: '1px solid var(--border-light)', flexShrink: 0 }}>
+                  <h3 style={{ fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Filter size={16} /> {t('common.filter', 'Filters')} {activeFilterCount > 0 && <span style={{ fontSize: '0.75rem', backgroundColor: 'var(--primary-blue)', color: '#ffffff', borderRadius: '10px', padding: '1px 7px' }}>{activeFilterCount}</span>}
+                  </h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <button 
+                      type="button"
+                      onClick={handleResetFilters}
+                      style={{ fontSize: '0.8rem', color: 'var(--secondary-green)', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', background: 'none', border: 'none', cursor: 'pointer' }}
+                    >
+                      <RefreshCcw size={12} /> {t('common.reset', 'Reset')}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setShowMobileFilters(false)}
+                      style={{ width: '34px', height: '34px', minHeight: '34px', borderRadius: '50%', background: 'var(--bg-surface-alt)', border: '1px solid var(--border-light)', cursor: 'pointer', color: 'var(--text-medium)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                      aria-label="Close filters"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ flex: 1, overflowY: 'auto', padding: '16px 18px', WebkitOverflowScrolling: 'touch' }}>
+                  {filterFieldsContent}
+                </div>
+
+                <div style={{ padding: '12px 18px calc(12px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border-light)', background: 'var(--bg-surface)', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileFilters(false)}
+                    className="btn btn-primary"
+                    style={{ width: '100%', borderRadius: '12px', fontWeight: 700 }}
+                  >
+                    Show {total} Medicines
+                  </button>
+                </div>
+              </Drawer.Content>
+            </Drawer.Portal>
+          </Drawer.Root>
+        ) : (
+          /* Desktop Sticky Left Filters Sidebar */
+          <aside className="catalog-filter-sidebar">
+            <div className="card" style={{ padding: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-light)', paddingBottom: '10px' }}>
+                <h3 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Filter size={16} /> {t('common.filter', 'Filters')} {activeFilterCount > 0 && <span style={{ fontSize: '0.75rem', backgroundColor: 'var(--primary-blue)', color: '#ffffff', borderRadius: '10px', padding: '1px 7px' }}>{activeFilterCount}</span>}
+                </h3>
                 <button 
+                  type="button"
                   onClick={handleResetFilters}
                   style={{ fontSize: '0.8rem', color: 'var(--secondary-green)', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', background: 'none', border: 'none', cursor: 'pointer' }}
                 >
                   <RefreshCcw size={12} /> {t('common.reset', 'Reset')}
                 </button>
-                <button 
-                  onClick={() => setShowMobileFilters(false)}
-                  className="mobile-close-filter-btn"
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-medium)' }}
-                  aria-label="Close filters"
-                >
-                  <X size={18} />
-                </button>
               </div>
+              {filterFieldsContent}
             </div>
-
-            {/* Categories filter */}
-            <div style={{ marginBottom: '22px', borderBottom: '1px solid #f1f5f9', paddingBottom: '18px' }}>
-              <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700' }}>{t('nav.categories', 'Categories')}</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {categories.map((cat, i) => (
-                  <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedCategories.includes(cat) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedCategories.includes(cat) ? '600' : '400' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedCategories.includes(cat)}
-                      onChange={() => handleCheckboxChange('category', selectedCategories, setSelectedCategories, cat)}
-                      style={{ accentColor: 'var(--primary-blue)', width: '15px', height: '15px', cursor: 'pointer' }}
-                    />
-                    <span>{translateCategory(cat)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Companies filter */}
-            <div style={{ marginBottom: '22px', borderBottom: '1px solid #f1f5f9', paddingBottom: '18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <h4 style={{ fontSize: '0.92rem', color: 'var(--text-dark)', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Building2 size={15} color="var(--primary-blue)" /> {t('nav.companies', 'Pharma Companies')}
-                </h4>
-                <Link to="/companies" style={{ fontSize: '0.74rem', color: 'var(--primary-blue)', fontWeight: '700', textDecoration: 'none' }}>
-                  {t('common.viewAll', 'All Companies →')}
-                </Link>
-              </div>
-
-              {/* Quick Search inside company filter */}
-              <div style={{ position: 'relative', marginBottom: '10px' }}>
-                <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                <input 
-                  type="text"
-                  placeholder={t('products.searchCompaniesPlaceholder', 'Search companies...')}
-                  value={companySearchTerm}
-                  onChange={(e) => setCompanySearchTerm(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '7px 10px 7px 30px',
-                    fontSize: '0.82rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: '#f8fafc'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '180px', overflowY: 'auto', paddingRight: '5px' }}>
-                {filteredCompaniesList.map((comp, i) => (
-                  <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', cursor: 'pointer', color: selectedCompanies.includes(comp) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedCompanies.includes(comp) ? '700' : '400' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedCompanies.includes(comp)}
-                      onChange={() => handleCheckboxChange('company', selectedCompanies, setSelectedCompanies, comp)}
-                      style={{ accentColor: 'var(--primary-blue)', width: '15px', height: '15px', cursor: 'pointer' }}
-                    />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{comp}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Price Slider Filter */}
-            <div style={{ marginBottom: '22px', borderBottom: '1px solid #f1f5f9', paddingBottom: '18px' }}>
-              <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700', display: 'flex', justifyContent: 'space-between' }}>
-                <span>{t('productDetail.wholesaleRate', 'Wholesale Price')}</span>
-                <span style={{ color: 'var(--primary-blue)', fontWeight: '700' }} className="tabular-nums">≤ ₹{maxPrice}</span>
-              </h4>
-              <input 
-                type="range" 
-                min="5" 
-                max="2000" 
-                step="10"
-                value={maxPrice}
-                onChange={handlePriceChange}
-                style={{ width: '100%', accentColor: 'var(--primary-blue)', cursor: 'pointer' }}
-                aria-label="Price range filter"
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-light)', marginTop: '4px' }}>
-                <span>₹5</span>
-                <span>₹2,000</span>
-              </div>
-            </div>
-
-            {/* Brands filter */}
-            <div style={{ marginBottom: '22px', borderBottom: '1px solid #f1f5f9', paddingBottom: '18px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <h4 style={{ fontSize: '0.92rem', margin: 0, color: 'var(--text-dark)', fontWeight: '700' }}>{t('hero.featuredBrands', 'Brands')}</h4>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>({brands.length})</span>
-              </div>
-              <div style={{ position: 'relative', marginBottom: '8px' }}>
-                <Search size={13} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-light)' }} />
-                <input
-                  type="text"
-                  placeholder="Search brands..."
-                  value={brandSearchTerm}
-                  onChange={(e) => setBrandSearchTerm(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '5px 8px 5px 26px',
-                    fontSize: '0.78rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    outline: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '180px', overflowY: 'auto', paddingRight: '5px' }}>
-                {filteredBrandsList.map((br, i) => (
-                  <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedBrands.includes(br) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedBrands.includes(br) ? '600' : '400' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedBrands.includes(br)}
-                      onChange={() => handleCheckboxChange('brand', selectedBrands, setSelectedBrands, br)}
-                      style={{ accentColor: 'var(--primary-blue)', width: '15px', height: '15px', cursor: 'pointer' }}
-                    />
-                    <span>{br}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Formulation Forms Filter */}
-            <div>
-              <h4 style={{ fontSize: '0.92rem', marginBottom: '10px', color: 'var(--text-dark)', fontWeight: '700' }}>{t('productDetail.dosageForm', 'Formulation Form')}</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '160px', overflowY: 'auto', paddingRight: '5px' }}>
-                {forms.map((fr, i) => (
-                  <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', cursor: 'pointer', color: selectedForms.includes(fr) ? 'var(--primary-blue)' : 'var(--text-dark)', fontWeight: selectedForms.includes(fr) ? '600' : '400' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedForms.includes(fr)}
-                      onChange={() => handleCheckboxChange('form', selectedForms, setSelectedForms, fr)}
-                      style={{ accentColor: 'var(--primary-blue)', width: '15px', height: '15px', cursor: 'pointer' }}
-                    />
-                    <span>{translateDosageForm(fr)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-          </div>
-        </aside>
+          </aside>
+        )}
 
         {/* Right Products Feed */}
         <main style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
@@ -658,7 +724,7 @@ function Products({ addToCart, searchTerm, setSearchTerm }) {
               <select 
                 value={sortOrder} 
                 onChange={(e) => updateSortParam(e.target.value)}
-                style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-light)', fontSize: '0.85rem', backgroundColor: '#ffffff' }}
+                style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-light)', fontSize: '0.85rem', backgroundColor: 'var(--bg-surface)', color: 'var(--text-dark)' }}
               >
                 <option value="popular">{t('products.sortPopular', 'Default / Newest')}</option>
                 <option value="priceAsc">{t('products.sortPriceLow', 'Price: Low to High')}</option>

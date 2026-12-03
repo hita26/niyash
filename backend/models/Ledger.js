@@ -49,12 +49,70 @@ const paymentSchema = new mongoose.Schema({
   },
   method: {
     type: String,
-    enum: ['UPI', 'Card', 'NetBanking', 'Cheque', 'Cash'],
+    enum: ['UPI', 'Card', 'NetBanking', 'NEFT', 'RTGS', 'Bank Transfer', 'Cheque', 'Cash'],
     default: 'UPI',
+  },
+  status: {
+    type: String,
+    enum: ['Cleared', 'Pending Verification', 'In Clearing', 'Bounced', 'Rejected'],
+    default: 'Cleared',
   },
   transactionRef: {
     type: String,
     trim: true,
+  },
+  bankName: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  ifscCode: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  chequeDate: {
+    type: Date,
+  },
+  isPdc: {
+    type: Boolean,
+    default: false,
+  },
+  invoiceNumber: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  proofUrl: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  submittedBy: {
+    type: String,
+    enum: ['retailer', 'admin', 'gateway'],
+    default: 'retailer',
+  },
+  verifiedBy: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  verifiedAt: {
+    type: Date,
+  },
+  rejectionReason: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  bounceFee: {
+    type: Number,
+    default: 0,
+  },
+  appliedToInvoices: {
+    type: Boolean,
+    default: true,
   },
   notes: {
     type: String,
@@ -105,6 +163,15 @@ const ledgerSchema = new mongoose.Schema(
       type: Number,
       default: 100000,
     },
+    isBillingHold: {
+      type: Boolean,
+      default: false,
+    },
+    holdReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     invoices: [invoiceSchema],
     payments: [paymentSchema],
   },
@@ -114,5 +181,6 @@ const ledgerSchema = new mongoose.Schema(
 );
 
 ledgerSchema.index({ createdAt: -1 });
+ledgerSchema.index({ 'payments.status': 1 });
 
 module.exports = mongoose.model('Ledger', ledgerSchema);

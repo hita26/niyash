@@ -92,6 +92,7 @@ router.post('/', optionalProtect, async (req, res) => {
       paymentMethod = 'Credit Terms (21 Days)',
       paymentRef = '',
       paidAmount = 0,
+      paymentProof = null,
       orderNotes = '',
       destinationWhatsApp = '9316566894',
       items,
@@ -164,11 +165,19 @@ router.post('/', optionalProtect, async (req, res) => {
       Math.round((finalSubTotal + finalGstAmount - finalDiscount) * 100) / 100
     );
 
-    const validPayStatuses = ['Pending', 'Partially Paid', 'Paid'];
-    const safePaymentStatus = validPayStatuses.includes(paymentStatus) ? paymentStatus : 'Pending';
+    const validPayStatuses = ['Pending', 'Pending Verification', 'In Clearing', 'Partially Paid', 'Paid', 'Bounced', 'Rejected'];
+    let safePaymentStatus = validPayStatuses.includes(paymentStatus) ? paymentStatus : 'Pending';
+    const isAdminActor = Boolean(req.user && (req.user.role === 'admin' || req.user.role === 'superadmin'));
+    // Prevent client-side spoofing of 'Paid' without verified payment gateway webhook or admin override
+    if (!isAdminActor && safePaymentStatus === 'Paid' && paymentRef) {
+      safePaymentStatus = paymentMethod === 'Cheque' ? 'In Clearing' : 'Pending Verification';
+    }
+    const isClearedOrderPay = safePaymentStatus === 'Paid' || safePaymentStatus === 'Partially Paid';
     const numericPaid = safePaymentStatus === 'Paid'
       ? finalGrandTotal
-      : Math.min(finalGrandTotal, Math.max(0, parseFloat(paidAmount) || 0));
+      : isClearedOrderPay
+      ? Math.min(finalGrandTotal, Math.max(0, parseFloat(paidAmount) || 0))
+      : 0;
 
     const generatedOrderNumber =
       req.body.orderNumber ||
@@ -197,6 +206,7 @@ router.post('/', optionalProtect, async (req, res) => {
       discountAmount: finalDiscount,
       grandTotal: finalGrandTotal,
       paymentStatus: safePaymentStatus,
+      paymentProofUrl: paymentProof?.proofUrl ? String(paymentProof.proofUrl).trim() : '',
       orderStatus,
     });
 
@@ -225,18 +235,47 @@ router.post('/', optionalProtect, async (req, res) => {
         status: invStatus,
       };
 
-      const ledgerMethod = ['UPI', 'Card', 'NetBanking', 'Cheque', 'Cash'].includes(paymentMethod)
+      const ledgerMethod = ['UPI', 'Card', 'NetBanking', 'NEFT', 'RTGS', 'Bank Transfer', 'Cheque', 'Cash'].includes(paymentMethod)
         ? paymentMethod
         : 'UPI';
 
-      const paymentEntry = invPaid > 0 ? {
-        paymentId: `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
-        date: createdOrder.createdAt || new Date(),
-        amount: invPaid,
-        method: ledgerMethod,
-        transactionRef: paymentRef || createdOrder.orderNumber,
-        notes: `Checkout payment for ${createdOrder.orderNumber}`
-      } : null;
+      const submittedAmount = Math.min(
+        createdOrder.grandTotal,
+        Math.max(0, parseFloat(paymentProof?.submittedAmount) || (['Pending Verification', 'In Clearing'].includes(safePaymentStatus) ? createdOrder.grandTotal : invPaid))
+      );
+
+      let paymentEntry = null;
+      if (invPaid > 0) {
+        paymentEntry = {
+          paymentId: paymentProof?.paymentId || `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+          date: createdOrder.createdAt || new Date(),
+          amount: invPaid,
+          method: ledgerMethod,
+          status: 'Cleared',
+          appliedToInvoices: true,
+          invoiceNumber: createdOrder.orderNumber,
+          transactionRef: paymentRef || createdOrder.orderNumber,
+          notes: `Checkout payment for ${createdOrder.orderNumber}`
+        };
+      } else if (['Pending Verification', 'In Clearing'].includes(safePaymentStatus) && submittedAmount > 0) {
+        paymentEntry = {
+          paymentId: paymentProof?.paymentId || `PMT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+          date: createdOrder.createdAt || new Date(),
+          amount: submittedAmount,
+          method: ledgerMethod,
+          status: safePaymentStatus,
+          appliedToInvoices: false,
+          invoiceNumber: createdOrder.orderNumber,
+          transactionRef: paymentRef || '',
+          bankName: paymentProof?.bankName || '',
+          ifscCode: paymentProof?.ifscCode || '',
+          chequeDate: paymentProof?.chequeDate ? new Date(paymentProof.chequeDate) : undefined,
+          isPdc: Boolean(paymentProof?.isPdc),
+          proofUrl: paymentProof?.proofUrl || '',
+          submittedBy: 'retailer',
+          notes: `Submitted at checkout for ${createdOrder.orderNumber} (Awaiting bank verification)`
+        };
+      }
 
       if (!ledger) {
         ledger = new Ledger({
@@ -519,7 +558,7 @@ router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders')
     }
 
     if (paymentStatus) {
-      const validPaymentStatuses = ['Pending', 'Partially Paid', 'Paid'];
+      const validPaymentStatuses = ['Pending', 'Pending Verification', 'In Clearing', 'Partially Paid', 'Paid', 'Bounced', 'Rejected'];
       if (!validPaymentStatuses.includes(paymentStatus)) {
         return res.status(400).json({
           message: `Invalid payment status. Allowed values: ${validPaymentStatuses.join(', ')}`,

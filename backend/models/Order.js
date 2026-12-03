@@ -177,8 +177,13 @@ const orderSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['Pending', 'Partially Paid', 'Paid'],
+      enum: ['Pending', 'Pending Verification', 'In Clearing', 'Partially Paid', 'Paid', 'Bounced', 'Rejected'],
       default: 'Pending',
+    },
+    paymentProofUrl: {
+      type: String,
+      trim: true,
+      default: '',
     },
     orderStatus: {
       type: String,

@@ -100,7 +100,7 @@ if ($type === 'rejection') {
                 <img src="{$gifUrl}" alt="Niyansh Pharma" width="180" style="display: block; margin: 0 auto; max-width: 180px; width: 100%; height: auto; border: 0; border-radius: 8px;" />
               </div>
               <div style="color: #93c5fd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase;">
-                Wholesale Pharmaceutical Distribution &bull; PAN Gujarat
+                Wholesale Pharmaceutical Distribution &bull; PAN India
               </div>
             </td>
           </tr>
@@ -193,7 +193,7 @@ HTML;
                 <img src="{$gifUrl}" alt="Niyansh Pharma" width="180" style="display: block; margin: 0 auto; max-width: 180px; width: 100%; height: auto; border: 0; border-radius: 8px;" />
               </div>
               <div style="color: #93c5fd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase;">
-                Wholesale Pharmaceutical Distribution &bull; PAN Gujarat
+                Wholesale Pharmaceutical Distribution &bull; PAN India
               </div>
             </td>
           </tr>
@@ -287,7 +287,7 @@ HTML;
                 <img src="{$gifUrl}" alt="Niyansh Pharma" width="180" style="display: block; margin: 0 auto; max-width: 180px; width: 100%; height: auto; border: 0; border-radius: 8px;" />
               </div>
               <div style="color: #93c5fd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase;">
-                Wholesale Pharmaceutical Distribution &bull; PAN Gujarat
+                Wholesale Pharmaceutical Distribution &bull; PAN India
               </div>
             </td>
           </tr>

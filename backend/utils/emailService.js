@@ -644,7 +644,7 @@ async function sendChemistRegistrationPendingEmail({ to, name, companyName, drug
                 />
               </div>
               <div style="color: #93c5fd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; margin-top: 6px; line-height: 1.4;">
-                Wholesale Pharmaceutical Distribution &bull; PAN Gujarat
+                Wholesale Pharmaceutical Distribution &bull; PAN India
               </div>
               <div style="margin-top: 10px; display: inline-block; background: rgba(255,255,255,0.12); padding: 4px 14px; border-radius: 20px; color: #e0f2fe; font-size: 10px; font-weight: 600; letter-spacing: 0.5px; border: 1px solid rgba(255,255,255,0.2);">
                 WHO-GMP COMPLIANT &bull; REGULATORY B2B NETWORK
@@ -860,7 +860,7 @@ async function sendChemistApprovalEmail({ to, name, companyName, email, plainPas
                 />
               </div>
               <div style="color: #93c5fd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; margin-top: 6px; line-height: 1.4;">
-                Wholesale Pharmaceutical Distribution &bull; PAN Gujarat
+                Wholesale Pharmaceutical Distribution &bull; PAN India
               </div>
             </td>
           </tr>

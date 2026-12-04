@@ -143,7 +143,7 @@ function About() {
     {
       icon: <Truck size={28} color="var(--accent-blue)" />,
       title: t('features.deliveryTitle', 'Fast & Temperature-Controlled Dispatch'),
-      desc: t('features.deliveryDesc', 'Our specialized warehousing and delivery routes guarantee timely delivery to retail pharmacies, clinics, and hospitals across Rajkot, Saurashtra, and PAN Gujarat.')
+      desc: t('features.deliveryDesc', 'Our specialized warehousing and delivery routes guarantee timely delivery to retail pharmacies, clinics, and hospitals across Rajkot, Saurashtra, and PAN India.')
     },
     {
       icon: <HeartHandshake size={28} color="var(--primary-blue)" />,

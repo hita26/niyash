@@ -353,7 +353,7 @@ function Home({ addToCart }) {
             {/* Live Gujarat Dispatch Pulse Badge */}
             <div className="live-dispatch-pulse" style={{ backgroundColor: 'rgba(34, 197, 94, 0.16)', border: '1px solid rgba(74, 222, 128, 0.45)', padding: '6px 14px', borderRadius: '30px', fontSize: 'clamp(0.72rem, 2.5vw, 0.82rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.6px', color: '#86efac', marginBottom: '16px', maxWidth: '100%' }}>
               <span className="live-pulse-dot" />
-              <span>{t('hero.badge', 'Authorized Wholesale & Distribution • PAN Gujarat')}</span>
+              <span>{t('hero.badge', 'Authorized Wholesale & Distribution • PAN India')}</span>
             </div>
             
             <h1 style={{ fontSize: 'clamp(1.75rem, 4.8vw, 3.2rem)', color: '#ffffff', lineHeight: '1.18', fontWeight: '800', marginBottom: '16px', fontFamily: 'Outfit' }}>

@@ -38,7 +38,7 @@ const COMPANY_KNOWLEDGE_DOCS = [
     ],
     content: [
       '**Niyansh Pharma** (https://niyanshpharma.com/) is a B2B pharmaceutical wholesale distributor and contract manufacturing facilitator headquartered in **Rajkot, Gujarat, India**.',
-      '- **Who We Serve:** Over **1,200+ retail pharmacies, medical stores, clinics, and hospital procurement desks** across Rajkot, Saurashtra, and PAN Gujarat.',
+      '- **Who We Serve:** Over **1,200+ retail pharmacies, medical stores, clinics, and hospital procurement desks** across Rajkot, Saurashtra, and PAN India.',
       '- **Quality & Compliance:** 100% genuine medicines sourced directly from licensed pharmaceutical corporations with **WHO-GMP** quality compliance and verified batch tracking.',
       '- **Dispatch & Pricing:** Temperature-controlled central distribution hub in Rajkot offering transparent **PTR wholesale rates**, competitive margins, and **10+1 / 15+2 trade schemes** for authorised chemists.',
     ].join('\n'),

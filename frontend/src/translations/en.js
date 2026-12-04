@@ -55,7 +55,7 @@ export const en = {
     "helpDesk": "Toll-Free Wholesale Desk"
   },
   "hero": {
-    "badge": "WHO-GMP Certified B2B Pharma Distribution • PAN Gujarat",
+    "badge": "WHO-GMP Certified B2B Pharma Distribution • PAN India",
     "title": "Your Trusted Partner in",
     "titleHighlight": "Pharma, OTC & Surgical",
     "titleEnd": "Supplies",
@@ -97,7 +97,7 @@ export const en = {
     "genuineTitle": "100% Genuine & Quality Assured",
     "genuineDesc": "Direct procurement from top WHO-GMP certified pharmaceutical manufacturers.",
     "networkTitle": "Strong Distribution Network",
-    "networkDesc": "Extensive wholesale delivery reach covering Rajkot, Saurashtra, and PAN Gujarat.",
+    "networkDesc": "Extensive wholesale delivery reach covering Rajkot, Saurashtra, and PAN India.",
     "pricingTitle": "Competitive Wholesale Rates",
     "pricingDesc": "Best profit margins, transparent PTR pricing, and bulk trade schemes for medical stores.",
     "deliveryTitle": "Fast & Reliable Delivery",

@@ -175,8 +175,8 @@ export default function SecurityVerification({
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '20px' }}>
           {/* Pharmacy Brand Icon / Logo */}
           <div style={{
-            width: '56px',
-            height: '56px',
+            width: '68px',
+            height: '68px',
             borderRadius: '10px',
             display: 'flex',
             alignItems: 'center',

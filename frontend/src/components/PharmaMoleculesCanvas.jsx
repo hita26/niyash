@@ -505,7 +505,7 @@ export default function PharmaMoleculesCanvas({
       if (heroLogoImg && heroLogoImg.complete && heroLogoImg.naturalWidth > 0) {
         ctx.save();
         const alphaBrand = 0.56 + breathing * 0.10;
-        const targetW = baseR * 1.32;
+        const targetW = baseR * 1.38;
         const targetH = targetW * (heroLogoImg.naturalHeight / heroLogoImg.naturalWidth);
         ctx.globalAlpha = alphaBrand;
         ctx.shadowColor = 'rgba(56, 189, 248, 0.35)';

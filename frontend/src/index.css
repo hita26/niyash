@@ -735,7 +735,7 @@ input[type="submit"]:disabled {
 
 .main-header {
   background-color: var(--bg-surface);
-  padding: 10px 0;
+  padding: 6px 0;
   border-bottom: 1px solid var(--border-light);
   position: relative;
   z-index: 100;
@@ -748,12 +748,21 @@ input[type="submit"]:disabled {
   gap: 28px;
 }
 
+.logo-container {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
 .logo-container img {
-  height: 78px;
-  max-height: 84px;
+  height: 92px;
+  max-height: 96px;
   width: auto;
   display: block;
   object-fit: contain;
+  transform: scale(1.12);
 }
 
 .search-bar {
@@ -1064,21 +1073,24 @@ input[type="submit"]:disabled {
 .footer-logo-card {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   background-color: #ffffff;
-  padding: 10px 18px;
+  padding: 10px 20px;
   border-radius: 10px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.14);
   margin-bottom: 18px;
   align-self: flex-start;
+  overflow: hidden;
 }
 
 .footer-logo-img {
-  height: 64px;
+  height: 78px;
   max-width: 100%;
   width: auto;
   display: block;
   object-fit: contain;
+  transform: scale(1.1);
 }
 
 .footer-description {
@@ -1628,8 +1640,8 @@ input[type="submit"]:disabled {
     flex-wrap: wrap;
   }
   .logo-container img {
-    height: 66px;
-    max-width: 240px;
+    height: 76px;
+    max-width: 260px;
   }
   .header-actions {
     gap: 10px;
@@ -1691,8 +1703,8 @@ input[type="submit"]:disabled {
   }
 
   .logo-container img {
-    height: 54px !important;
-    max-width: 195px !important;
+    height: 62px !important;
+    max-width: 220px !important;
     object-fit: contain;
   }
   
@@ -4794,8 +4806,8 @@ html[lang="gu"] .nav-link, html[lang="hi"] .nav-link {
 /* 320px–375px Ultra-Compact Mobile Precision Rules (iPhone SE, Small Phones) */
 @media (max-width: 375px) {
   .logo-container img {
-    height: 46px !important;
-    max-width: 165px !important;
+    height: 54px !important;
+    max-width: 190px !important;
   }
 
   .header-actions {

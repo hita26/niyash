@@ -237,12 +237,12 @@ function Header({
         <div className="container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', gap: '16px' }}>
           {/* Brand Logo & Compliance Badges */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <Link to="/admin" aria-label="Niyansh Pharma Admin Console" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
+            <Link to="/admin" aria-label="Niyansh Pharma Admin Console" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none', overflow: 'hidden' }}>
               <img 
                 src={brandLogo} 
                 alt="Niyansh Pharma" 
                 className="header-brand-logo"
-                style={{ height: '66px', width: 'auto', maxWidth: '240px', display: 'block', objectFit: 'contain' }} 
+                style={{ height: '76px', width: 'auto', maxWidth: '260px', display: 'block', objectFit: 'contain', transform: 'scale(1.1)' }} 
               />
             </Link>
             <div className="admin-header-licenses" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', color: 'var(--text-medium)' }}>
@@ -486,12 +486,12 @@ function Header({
             
             {/* Top Row on Mobile: Logo (Left) + Cart, Theme, Hamburger (Right) */}
             <div className="hide-desktop" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
-              <Link to="/dashboard" aria-label="Niyansh Pharma B2B Dashboard" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
+              <Link to="/dashboard" aria-label="Niyansh Pharma B2B Dashboard" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none', overflow: 'hidden' }}>
                 <img 
                   src={brandLogo} 
                   alt="Niyansh Pharma" 
                   className="header-brand-logo"
-                  style={{ height: '54px', width: 'auto', maxWidth: '190px', display: 'block', objectFit: 'contain' }} 
+                  style={{ height: '60px', width: 'auto', maxWidth: '210px', display: 'block', objectFit: 'contain', transform: 'scale(1.1)' }} 
                 />
               </Link>
 
@@ -549,13 +549,13 @@ function Header({
             </div>
 
             {/* Left: Brand Logo on Desktop */}
-            <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', flexShrink: 0, overflow: 'hidden' }}>
               <Link to="/dashboard" aria-label="Niyansh Pharma B2B Dashboard" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
                 <img 
                   src={brandLogo} 
                   alt="Niyansh Pharma" 
                   className="header-brand-logo"
-                  style={{ height: '68px', width: 'auto', maxWidth: '240px', display: 'block', objectFit: 'contain' }} 
+                  style={{ height: '78px', width: 'auto', maxWidth: '260px', display: 'block', objectFit: 'contain', transform: 'scale(1.1)' }} 
                 />
               </Link>
             </div>
@@ -1557,7 +1557,7 @@ function Header({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-light)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img src={brandLogo} alt="Niyansh Pharma" className="header-brand-logo" style={{ height: '58px', width: 'auto', maxWidth: '190px', borderRadius: '4px', objectFit: 'contain' }} />
+                <img src={brandLogo} alt="Niyansh Pharma" className="header-brand-logo" style={{ height: '66px', width: 'auto', maxWidth: '210px', borderRadius: '4px', objectFit: 'contain' }} />
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontWeight: '800', color: 'var(--text-dark)', fontSize: '1.02rem', lineHeight: '1.2' }}>Niyansh Pharma</span>
                   <span style={{ fontSize: '0.74rem', color: 'var(--secondary-green)', fontWeight: '700' }}>Care • Quality • Trust</span>

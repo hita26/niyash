@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { optionalProtect } = require('../middleware/authMiddleware');
+const ChatSession = require('../models/ChatSession');
 const {
   detectLanguage,
   isPharmaDomainQuery,
@@ -10,10 +11,43 @@ const {
   trySafeMathExpression,
   lookupPublicKnowledge,
   generateSmartFallbackReply,
+  getLiveSettings,
 } = require('../utils/aiCatalogEngine');
+const { detectPromptInjection } = require('../utils/pharmaKnowledgeBase');
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_IMAGE_BASE64_LEN = 6 * 1024 * 1024; // ~4.5MB binary
+const MAX_MESSAGE_LEN = 4000;
+
+// In-memory sliding-window rate limiter (per IP) to protect AI & DB endpoints
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 40;
+const rateLimitStore = new Map();
+
+function checkRateLimit(req) {
+  const ip =
+    (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() ||
+    req.ip ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const timestamps = (rateLimitStore.get(ip) || []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitStore.set(ip, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  rateLimitStore.set(ip, timestamps);
+  // Periodic pruning so Map never grows unbounded
+  if (rateLimitStore.size > 2000) {
+    for (const [key, list] of rateLimitStore.entries()) {
+      if (list.every((ts) => now - ts >= RATE_LIMIT_WINDOW_MS)) {
+        rateLimitStore.delete(key);
+      }
+    }
+  }
+  return true;
+}
 
 function isUserAuthorisedForWholesale(user) {
   if (!user || user.isActive === false) return false;
@@ -143,26 +177,72 @@ async function extractMedicineTermsFromImage(imageBase64, imageMimeType) {
   return text ? text.replace(/[\r\n]+/g, ' ').trim() : '';
 }
 
-// @desc    Chat with Niyansh AI (General-purpose ChatGPT-level + Pharmaceutical Specialist)
+/**
+ * Persist conversation turn to MongoDB ChatSession asynchronously (non-blocking).
+ */
+async function persistChatSession({ sessionId, userId, userQuery, aiReply, detectedLang }) {
+  if (!sessionId || typeof sessionId !== 'string' || sessionId.length > 100) return;
+  try {
+    const cleanSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (!cleanSid) return;
+
+    const existing = await ChatSession.findOne({ sessionId: cleanSid });
+    const newTurns = [
+      { role: 'user', text: userQuery.slice(0, 4000), detectedLanguage: detectedLang, timestamp: new Date() },
+      { role: 'model', text: aiReply.slice(0, 8000), detectedLanguage: 'en', timestamp: new Date() },
+    ];
+
+    if (!existing) {
+      await ChatSession.create({
+        sessionId: cleanSid,
+        userId: userId || null,
+        title: userQuery.slice(0, 80),
+        messages: newTurns,
+        lastActiveAt: new Date(),
+      });
+    } else {
+      existing.messages = [...existing.messages, ...newTurns].slice(-40);
+      if (userId && !existing.userId) existing.userId = userId;
+      existing.lastActiveAt = new Date();
+      await existing.save();
+    }
+  } catch (err) {
+    console.warn('ChatSession persistence notice:', err.message);
+  }
+}
+
+// @desc    Chat with Niyanshu (Multilingual AI + Niyansh Pharma Specialist)
 // @route   POST /api/ai/chat
 // @access  Public (Wholesale PTR, stock quantities & batch details unlocked for approved users)
 router.post('/chat', optionalProtect, async (req, res) => {
   try {
+    if (!checkRateLimit(req)) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many requests. Please wait a moment before sending another message.',
+        reply: 'You are sending messages too quickly. Please wait a few seconds and try again.',
+        suggestedProducts: [],
+        followUpSuggestions: [],
+      });
+    }
+
     const {
       message = '',
       history = [],
       language = 'en',
       imageBase64 = '',
       imageMimeType = '',
+      sessionId = '',
     } = req.body || {};
 
     const cleanImageBase64 =
       typeof imageBase64 === 'string'
         ? imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim()
         : '';
-    const cleanMime = (imageMimeType || 'image/jpeg').toLowerCase() === 'image/jpg'
-      ? 'image/jpeg'
-      : (imageMimeType || '').toLowerCase();
+    const cleanMime =
+      (imageMimeType || 'image/jpeg').toLowerCase() === 'image/jpg'
+        ? 'image/jpeg'
+        : (imageMimeType || '').toLowerCase();
 
     const hasImage = Boolean(cleanImageBase64);
     if (hasImage) {
@@ -184,15 +264,22 @@ router.post('/chat', optionalProtect, async (req, res) => {
     if (!rawMessage && !hasImage) {
       return res.status(400).json({ success: false, message: 'Message or image is required' });
     }
+    if (rawMessage.length > MAX_MESSAGE_LEN) {
+      return res.status(400).json({
+        success: false,
+        message: `Message is too long. Please keep messages under ${MAX_MESSAGE_LEN} characters.`,
+      });
+    }
 
     const userQuery = rawMessage || 'Identify this photograph and provide relevant information.';
     const isAuthorised = isUserAuthorisedForWholesale(req.user);
     const detectedLang = detectLanguage(userQuery, language);
     const intent = detectIntent(userQuery);
     const hasApiKey = Boolean(process.env.GEMINI_API_KEY);
+    const isPromptInjection = detectPromptInjection(userQuery);
     const isPharma = hasImage || isPharmaDomainQuery(userQuery, history);
 
-    // 1. Only run live MongoDB catalog lookup when query is pharma/inventory-related (or greeting stats)
+    // 1. Live catalog + verified knowledge base retrieval
     let catalogData = {
       products: [],
       companies: [],
@@ -201,9 +288,13 @@ router.post('/chat', optionalProtect, async (req, res) => {
       searchNotes: [],
       usedHistoryContext: false,
       keywords: [],
+      matchedIllnesses: [],
+      knowledgeDocs: [],
+      liveContact: null,
+      responseLanguage: 'en',
     };
 
-    if (isPharma || intent.isGreeting) {
+    if (!isPromptInjection && (isPharma || intent.isGreeting || intent.isSimpleExplainQuery || intent.isFollowUpMore)) {
       let effectiveSearchQuery = userQuery;
       if (hasImage && hasApiKey) {
         const extractedTerms = await extractMedicineTermsFromImage(cleanImageBase64, cleanMime);
@@ -217,13 +308,17 @@ router.post('/chat', optionalProtect, async (req, res) => {
         history,
         isAuthorised,
       });
+    } else {
+      const liveSettings = await getLiveSettings();
+      catalogData.liveContact = liveSettings.contact;
+      catalogData.responseLanguage = liveSettings.responseLanguage;
     }
 
-    // 2. Call Gemini with 16-turn conversation memory and adaptive general/pharma mode
+    // 2. Call Gemini with 16-turn conversation memory when configured and safe
     let aiReply = null;
     let usedWebSearch = false;
 
-    if (hasApiKey) {
+    if (hasApiKey && !isPromptInjection && !intent.isUnverifiedCredentialQuery) {
       const systemInstruction = buildSystemInstruction({
         isAuthorised,
         user: req.user,
@@ -231,6 +326,7 @@ router.post('/chat', optionalProtect, async (req, res) => {
         hasImage,
         isPharma,
         webSearchEnabled: !isPharma,
+        responseLanguage: catalogData.responseLanguage || 'en',
       });
 
       const contents = [];
@@ -238,7 +334,6 @@ router.post('/chat', optionalProtect, async (req, res) => {
         for (const turn of history.slice(-16)) {
           if (!turn || !turn.text || typeof turn.text !== 'string' || !turn.text.trim()) continue;
           const role = turn.role === 'model' ? 'model' : 'user';
-          // Gemini requires the conversation to begin with a 'user' turn
           if (contents.length === 0 && role === 'model') continue;
           const last = contents[contents.length - 1];
           if (last && last.role === role) {
@@ -273,7 +368,7 @@ router.post('/chat', optionalProtect, async (req, res) => {
         contents,
         systemInstruction,
         maxOutputTokens: 2048,
-        temperature: isPharma ? 0.3 : 0.55,
+        temperature: isPharma ? 0.25 : 0.5,
         enableWebSearch: !isPharma && !hasImage,
       });
 
@@ -281,30 +376,31 @@ router.post('/chat', optionalProtect, async (req, res) => {
       usedWebSearch = geminiResult.usedWebSearch;
     }
 
-    // 3. Fallback when Gemini is unconfigured or unreachable
-    const fallbackResult = generateSmartFallbackReply({
+    // 3. Smart RAG Fallback when Gemini is unconfigured or unreachable
+    const fallbackResult = await generateSmartFallbackReply({
       query: userQuery,
       intent,
-      lang: detectedLang,
       isAuthorised,
       catalogData,
       fuzzyNotes: catalogData.searchNotes,
       hasImage,
-      isPharma,
+      history,
     });
 
     if (!aiReply) {
       if (
+        !isPromptInjection &&
         !isPharma &&
         !hasImage &&
         !intent.isGreeting &&
         !intent.isSmallTalk &&
-        !intent.isMedicalAdvice &&
+        !intent.isPrescribingAdvice &&
+        !intent.isUnverifiedCredentialQuery &&
         !trySafeMathExpression(userQuery)
       ) {
-        const wiki = await lookupPublicKnowledge(userQuery, detectedLang);
+        const wiki = await lookupPublicKnowledge(userQuery);
         if (wiki && wiki.extract) {
-          aiReply = `**${wiki.title}**\n\n${wiki.extract}\n\n**Source:** ${wiki.url}`;
+          aiReply = `### ${wiki.title}\n${wiki.extract}\n\n**Source:** ${wiki.url}`;
           usedWebSearch = true;
         }
       }
@@ -313,15 +409,26 @@ router.post('/chat', optionalProtect, async (req, res) => {
       }
     }
 
+    // Persist conversation session asynchronously
+    persistChatSession({
+      sessionId,
+      userId: req.user?._id || null,
+      userQuery,
+      aiReply,
+      detectedLang,
+    });
+
     return res.json({
       success: true,
+      assistantName: 'Niyanshu',
       reply: aiReply,
-      suggestedProducts: isPharma ? catalogData.products.slice(0, 6) : [],
-      followUpSuggestions: isPharma ? fallbackResult.followUpSuggestions : [],
+      suggestedProducts: isPharma && !isPromptInjection ? catalogData.products.slice(0, 6) : [],
+      followUpSuggestions: fallbackResult.followUpSuggestions || [],
       isAuthorised,
       isPharma,
       usedWebSearch,
       detectedLanguage: detectedLang,
+      responseLanguage: catalogData.responseLanguage || 'en',
       hasApiKey,
     });
   } catch (error) {
@@ -336,20 +443,56 @@ router.post('/chat', optionalProtect, async (req, res) => {
   }
 });
 
+// @desc    Retrieve saved conversation history for a session
+// @route   GET /api/ai/history/:sessionId
+// @access  Public (scoped by opaque client sessionId)
+router.get('/history/:sessionId', async (req, res) => {
+  try {
+    const cleanSid = String(req.params.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (!cleanSid) return res.json({ success: true, messages: [] });
+    const session = await ChatSession.findOne({ sessionId: cleanSid }).lean();
+    return res.json({
+      success: true,
+      messages: session?.messages || [],
+      title: session?.title || 'Conversation',
+    });
+  } catch (err) {
+    return res.json({ success: true, messages: [] });
+  }
+});
+
+// @desc    Clear saved conversation history for a session
+// @route   DELETE /api/ai/history/:sessionId
+// @access  Public
+router.delete('/history/:sessionId', async (req, res) => {
+  try {
+    const cleanSid = String(req.params.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (cleanSid) {
+      await ChatSession.deleteOne({ sessionId: cleanSid });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    return res.json({ success: false });
+  }
+});
+
 // @desc    Check AI service status
 // @route   GET /api/ai/status
 // @access  Public
-router.get('/status', (req, res) => {
+router.get('/status', async (req, res) => {
   const geminiEnabled = Boolean(process.env.GEMINI_API_KEY);
+  const liveSettings = await getLiveSettings();
   res.json({
     active: true,
+    assistantName: 'Niyanshu',
     geminiEnabled,
     visionSupported: geminiEnabled,
     webSearchGrounding: geminiEnabled,
-    mode: geminiEnabled ? 'general-and-pharma' : 'catalog-specialist-fallback',
-    provider: geminiEnabled ? 'Google Gemini AI + Live MongoDB Catalog' : 'Niyansh Live Catalog Engine',
-    service: 'Niyansh Pharma AI Engine',
-    supportedLanguages: ['en', 'gu', 'hi'],
+    mode: geminiEnabled ? 'niyanshu-gemini-rag' : 'niyanshu-smart-rag',
+    provider: geminiEnabled ? 'Niyanshu (Gemini AI + Live MongoDB RAG)' : 'Niyanshu (Live Catalog & Multilingual RAG Engine)',
+    service: 'Niyanshu — Niyansh Pharma AI Assistant',
+    responseLanguage: liveSettings.responseLanguage || 'en',
+    supportedInputLanguages: ['en', 'gu', 'hi', 'mr', 'bn', 'ta', 'te', 'pa', 'ar', 'fr', 'es'],
   });
 });
 

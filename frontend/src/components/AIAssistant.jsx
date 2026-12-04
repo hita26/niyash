@@ -2,12 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   Sparkles, X, Send, Bot, RefreshCw, ShoppingBag,
-  Check, Info, Package, Camera, ShieldCheck, Lock, Tag, Maximize2, Minimize2
+  Check, Info, Package, Camera, ShieldCheck, Lock, Tag,
+  Maximize2, Minimize2, Copy, RotateCcw, Plus, History, Trash2
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4MB
+const STORAGE_SESSIONS_KEY = 'niyanshu_chat_sessions_v1';
+const STORAGE_ACTIVE_ID_KEY = 'niyanshu_active_session_v1';
+
+function createSessionId() {
+  return `niyanshu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function renderInlineMarkdown(text) {
   if (!text) return null;
@@ -279,57 +286,132 @@ export default function AIAssistant({ addToCart }) {
   const location = useLocation();
   const isAdmin = location.pathname.startsWith('/admin');
 
+  const createWelcomeMessage = (isReset = false) => ({
+    id: isReset ? 'welcome-reset' : 'welcome-1',
+    sender: 'assistant',
+    text: isReset
+      ? t(
+          'aiAssistant.resetMessage',
+          'Started a fresh chat with **Niyanshu**. Ask me anything in any language about Niyansh Pharma products, symptoms, stock, or enquiries!'
+        )
+      : t(
+          'aiAssistant.welcome',
+          "Hello! I'm **Niyanshu**, Niyansh Pharma's intelligent AI assistant.\n\nAsk me in **English, Gujarati, Hindi, or any language** about medicines, symptoms (like fever or headache), live stock, trade schemes, supplier registration, or company details—I'll reply clearly in English!"
+        ),
+    timestamp: new Date().toISOString(),
+    suggestedProducts: [],
+    followUpSuggestions: [],
+  });
+
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [messages, setMessages] = useState(() => [
-    {
-      id: 'welcome-1',
-      sender: 'assistant',
-      text: t(
-        'aiAssistant.welcome',
-        'Hello! I am **Niyansh AI**, your pharmaceutical wholesale & stock assistant.\n\nAsk me about medicine identification, generic salts, live stock, wholesale PTR, or 10+1 trade schemes!'
-      ),
-      timestamp: new Date(),
-      suggestedProducts: [],
-      followUpSuggestions: [],
-    },
-  ]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [sessionId, setSessionId] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_ACTIVE_ID_KEY) || createSessionId();
+    } catch (_) {
+      return createSessionId();
+    }
+  });
+  const [savedSessions, setSavedSessions] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_SESSIONS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [messages, setMessages] = useState(() => {
+    try {
+      const activeId = localStorage.getItem(STORAGE_ACTIVE_ID_KEY);
+      const raw = localStorage.getItem(STORAGE_SESSIONS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (activeId && Array.isArray(parsed)) {
+        const found = parsed.find((s) => s.id === activeId);
+        if (found && Array.isArray(found.messages) && found.messages.length > 0) {
+          return found.messages;
+        }
+      }
+    } catch (_) {
+      // Ignore storage read errors
+    }
+    return [createWelcomeMessage(false)];
+  });
+
   const [inputMessage, setInputMessage] = useState('');
   const [attachedImage, setAttachedImage] = useState(null); // { previewUrl, base64, mimeType, name }
   const [uploadError, setUploadError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [addedItemIds, setAddedItemIds] = useState({});
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  const isStandalone = typeof window !== 'undefined' && (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.navigator.standalone === true ||
-    document.body.classList.contains('standalone-pwa')
-  );
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true ||
+      document.body.classList.contains('standalone-pwa'));
 
   const quickChips = [
-    t('aiAssistant.chip1', 'Find Paracetamol 650 formulations'),
-    t('aiAssistant.chip2', 'View current trade schemes'),
-    t('aiAssistant.chip3', 'Search by salt composition'),
-    t('aiAssistant.chip4', 'Find medicines by manufacturer'),
-    t('aiAssistant.chip5', 'Check product availability'),
-    t('aiAssistant.chip6', 'Explore product catalogue'),
+    t('aiAssistant.chip1', 'What is Niyansh Pharma?'),
+    t('aiAssistant.chip2', 'What products do you offer?'),
+    t('aiAssistant.chip3', 'How can I become a supplier?'),
+    t('aiAssistant.chip4', 'How can I contact your company?'),
+    t('aiAssistant.chip5', 'Where can I find product information?'),
+    t('aiAssistant.chip6', 'How can I apply for a job?'),
   ];
+
+  // Persist current conversation safely to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_ID_KEY, sessionId);
+      const hasUserTurn = messages.some((m) => m.sender === 'user');
+      if (!hasUserTurn) return;
+
+      const firstUserMsg = messages.find((m) => m.sender === 'user');
+      const title = (firstUserMsg?.text || 'Conversation').slice(0, 48);
+      // Strip imagePreview base64 before storing in localStorage to avoid quota issues
+      const compactMsgs = messages.slice(-30).map((m) => ({
+        ...m,
+        imagePreview: '',
+      }));
+
+      setSavedSessions((prev) => {
+        const filtered = prev.filter((s) => s.id !== sessionId);
+        const next = [{ id: sessionId, title, updatedAt: new Date().toISOString(), messages: compactMsgs }, ...filtered].slice(0, 12);
+        try {
+          localStorage.setItem(STORAGE_SESSIONS_KEY, JSON.stringify(next));
+        } catch (_) {}
+        return next;
+      });
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }, [messages, sessionId]);
 
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, isLoading]);
 
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 200);
     }
   }, [isOpen]);
+
+  // Auto-resize textarea cleanly for long messages
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 110)}px`;
+  }, [inputMessage]);
 
   const handleImageSelect = (e) => {
     setUploadError('');
@@ -366,6 +448,46 @@ export default function AIAssistant({ addToCart }) {
     e.target.value = '';
   };
 
+  const requestAIResponse = async ({ query, historyMessages, imageSnapshot }) => {
+    const history = historyMessages
+      .filter((m) => m.id !== 'welcome-1' && m.id !== 'welcome-reset')
+      .slice(-16)
+      .map((m) => ({
+        role: m.sender === 'user' ? 'user' : 'model',
+        text: m.text,
+      }));
+
+    const headers = { 'Content-Type': 'application/json' };
+    const authToken = token || localStorage.getItem('niyansh_token');
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const payload = {
+      message: query,
+      history,
+      language,
+      sessionId,
+    };
+    if (imageSnapshot) {
+      payload.imageBase64 = imageSnapshot.base64;
+      payload.imageMimeType = imageSnapshot.mimeType;
+    }
+
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.reply || data.message || `Server returned ${res.status}`);
+    }
+
+    return data;
+  };
+
   const handleSendMessage = async (textToSend) => {
     const query = (textToSend !== undefined ? textToSend : inputMessage).trim();
     if ((!query && !attachedImage) || isLoading) return;
@@ -378,60 +500,32 @@ export default function AIAssistant({ addToCart }) {
       sender: 'user',
       text: displayUserText,
       imagePreview: imageSnapshot?.previewUrl || '',
-      timestamp: new Date(),
+      timestamp: new Date().toISOString(),
     };
 
+    const prevMessages = [...messages];
     setMessages((prev) => [...prev, userMsg]);
     if (textToSend === undefined) setInputMessage('');
     setAttachedImage(null);
     setUploadError('');
+    setShowHistory(false);
     setIsLoading(true);
 
     try {
-      const history = messages
-        .filter((m) => m.id !== 'welcome-1' && m.id !== 'welcome-reset')
-        .slice(-16)
-        .map((m) => ({
-          role: m.sender === 'user' ? 'user' : 'model',
-          text: m.text,
-        }));
-
-      const headers = { 'Content-Type': 'application/json' };
-      const authToken = token || localStorage.getItem('niyansh_token');
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
-      }
-
-      const payload = {
-        message: query,
-        history,
-        language,
-      };
-      if (imageSnapshot) {
-        payload.imageBase64 = imageSnapshot.base64;
-        payload.imageMimeType = imageSnapshot.mimeType;
-      }
-
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
+      const data = await requestAIResponse({
+        query: displayUserText,
+        historyMessages: prevMessages,
+        imageSnapshot,
       });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const data = await res.json();
 
       const aiMsg = {
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
-        text: data.reply || 'Here is the information from our catalog.',
+        text: data.reply || 'Here is the verified information from Niyansh Pharma.',
         suggestedProducts: data.suggestedProducts || [],
         followUpSuggestions: data.followUpSuggestions || [],
         isAuthorised: Boolean(data.isAuthorised),
-        timestamp: new Date(),
+        timestamp: new Date().toISOString(),
       };
 
       setMessages((prev) => [...prev, aiMsg]);
@@ -442,14 +536,76 @@ export default function AIAssistant({ addToCart }) {
         {
           id: `error-${Date.now()}`,
           sender: 'assistant',
-          text: 'I am momentarily having trouble connecting to the catalog server. Please try again or search directly in the Products section.',
-          timestamp: new Date(),
+          isError: true,
+          text:
+            err.message && !err.message.startsWith('Server returned')
+              ? err.message
+              : 'I am momentarily having trouble connecting to the catalog server. Please try again or search directly in the Products section.',
+          timestamp: new Date().toISOString(),
           suggestedProducts: [],
           followUpSuggestions: [],
         },
       ]);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleRegenerateLast = async () => {
+    if (isLoading) return;
+    const lastUserIdx = [...messages].reverse().findIndex((m) => m.sender === 'user');
+    if (lastUserIdx === -1) return;
+    const actualUserIdx = messages.length - 1 - lastUserIdx;
+    const lastUserMsg = messages[actualUserIdx];
+    const historyBeforeUser = messages.slice(0, actualUserIdx);
+
+    setMessages(messages.slice(0, actualUserIdx + 1));
+    setIsLoading(true);
+
+    try {
+      const data = await requestAIResponse({
+        query: lastUserMsg.text,
+        historyMessages: historyBeforeUser,
+        imageSnapshot: null,
+      });
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          sender: 'assistant',
+          text: data.reply || 'Here is the updated response from Niyanshu.',
+          suggestedProducts: data.suggestedProducts || [],
+          followUpSuggestions: data.followUpSuggestions || [],
+          isAuthorised: Boolean(data.isAuthorised),
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `error-${Date.now()}`,
+          sender: 'assistant',
+          isError: true,
+          text: 'Could not regenerate the response right now. Please try again.',
+          timestamp: new Date().toISOString(),
+          suggestedProducts: [],
+          followUpSuggestions: [],
+        },
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopyMessage = async (msg) => {
+    try {
+      await navigator.clipboard.writeText(msg.text || '');
+      setCopiedMsgId(msg.id);
+      setTimeout(() => setCopiedMsgId(null), 2000);
+    } catch (_) {
+      // Clipboard fallback ignored
     }
   };
 
@@ -475,22 +631,50 @@ export default function AIAssistant({ addToCart }) {
     }
   };
 
-  const resetChat = () => {
+  const startNewChat = () => {
+    const newId = createSessionId();
+    setSessionId(newId);
     setAttachedImage(null);
     setUploadError('');
-    setMessages([
-      {
-        id: 'welcome-reset',
-        sender: 'assistant',
-        text: t(
-          'aiAssistant.resetMessage',
-          'Chat history cleared. Ask me about any medicine, salt composition, wholesale scheme, or stock availability!'
-        ),
-        timestamp: new Date(),
-        suggestedProducts: [],
-        followUpSuggestions: [],
-      },
-    ]);
+    setShowHistory(false);
+    setMessages([createWelcomeMessage(false)]);
+  };
+
+  const resetChat = () => {
+    const currentId = sessionId;
+    setAttachedImage(null);
+    setUploadError('');
+    setShowHistory(false);
+    setMessages([createWelcomeMessage(true)]);
+    setSavedSessions((prev) => {
+      const next = prev.filter((s) => s.id !== currentId);
+      try {
+        localStorage.setItem(STORAGE_SESSIONS_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+    fetch(`/api/ai/history/${encodeURIComponent(currentId)}`, { method: 'DELETE' }).catch(() => {});
+  };
+
+  const loadSavedSession = (sess) => {
+    if (!sess) return;
+    setSessionId(sess.id);
+    setMessages(sess.messages && sess.messages.length > 0 ? sess.messages : [createWelcomeMessage(false)]);
+    setShowHistory(false);
+  };
+
+  const deleteSavedSession = (e, sessId) => {
+    e.stopPropagation();
+    setSavedSessions((prev) => {
+      const next = prev.filter((s) => s.id !== sessId);
+      try {
+        localStorage.setItem(STORAGE_SESSIONS_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+    if (sessId === sessionId) {
+      startNewChat();
+    }
   };
 
   return (
@@ -498,8 +682,8 @@ export default function AIAssistant({ addToCart }) {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          aria-label={t('aiAssistant.title', 'Niyansh AI Pharma Assistant')}
-          title={t('aiAssistant.title', 'Niyansh AI Pharma Assistant')}
+          aria-label={t('aiAssistant.title', 'Niyanshu')}
+          title={t('aiAssistant.title', 'Niyanshu — Niyansh Pharma AI')}
           className="ai-chat-trigger ai-smart-trigger-btn"
         >
           <div className="ai-smart-icon-wrapper">
@@ -508,7 +692,7 @@ export default function AIAssistant({ addToCart }) {
             <span className="ai-smart-dot" />
           </div>
           <span className="ai-smart-label">
-            {t('aiAssistant.shortTitle', 'Ask AI')}
+            {t('aiAssistant.shortTitle', 'Ask Niyanshu')}
           </span>
         </button>
       )}
@@ -544,6 +728,29 @@ export default function AIAssistant({ addToCart }) {
           50% {
             box-shadow: 0 8px 24px rgba(12, 61, 108, 0.45), 0 0 0 6px rgba(56, 189, 248, 0);
           }
+        }
+
+        @keyframes niyanshuMsgIn {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes niyanshuTypingDot {
+          0%, 80%, 100% { transform: scale(0.7); opacity: 0.45; }
+          40% { transform: scale(1.1); opacity: 1; }
+        }
+
+        .niyanshu-msg-anim {
+          animation: niyanshuMsgIn 0.2s ease-out;
+        }
+
+        .niyanshu-typing-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background-color: #0284c7;
+          display: inline-block;
+          animation: niyanshuTypingDot 1.3s infinite ease-in-out;
         }
 
         .ai-smart-icon-wrapper {
@@ -611,7 +818,7 @@ export default function AIAssistant({ addToCart }) {
             transform: scale(1.1) rotate(6deg);
           }
           .ai-smart-trigger-btn:hover .ai-smart-label {
-            max-width: 100px;
+            max-width: 130px;
             opacity: 1;
             padding-left: 2px;
           }
@@ -619,7 +826,7 @@ export default function AIAssistant({ addToCart }) {
 
         .ai-chat-window .ai-header-title {
           color: #ffffff !important;
-          font-size: 15px !important;
+          font-size: 15.5px !important;
           line-height: 1.25 !important;
         }
 
@@ -668,7 +875,7 @@ export default function AIAssistant({ addToCart }) {
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
-            bottom: ${isAdmin ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : (isStandalone ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 'calc(16px + env(safe-area-inset-bottom, 0px))')} !important;
+            bottom: ${isAdmin ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : isStandalone ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 'calc(16px + env(safe-area-inset-bottom, 0px))'} !important;
             right: max(14px, env(safe-area-inset-right, 14px)) !important;
             box-shadow: 0 4px 18px rgba(12, 61, 108, 0.45) !important;
           }
@@ -680,13 +887,13 @@ export default function AIAssistant({ addToCart }) {
             display: none !important;
           }
           .ai-chat-window {
-            bottom: ${isAdmin ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : (isStandalone ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 'calc(16px + env(safe-area-inset-bottom, 0px))')} !important;
+            bottom: ${isAdmin ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : isStandalone ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 'calc(16px + env(safe-area-inset-bottom, 0px))'} !important;
             right: max(10px, env(safe-area-inset-right, 10px)) !important;
             left: max(10px, env(safe-area-inset-left, 10px)) !important;
             width: auto !important;
             max-width: none !important;
-            height: min(78vh, 78dvh) !important;
-            max-height: 580px !important;
+            height: min(80vh, 80dvh) !important;
+            max-height: 600px !important;
           }
         }
       `}</style>
@@ -719,7 +926,7 @@ export default function AIAssistant({ addToCart }) {
             style={{
               background: 'linear-gradient(135deg, #0c3d6c 0%, #164e63 100%)',
               color: '#ffffff',
-              padding: '12px 16px',
+              padding: '12px 14px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -746,9 +953,9 @@ export default function AIAssistant({ addToCart }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <h3
                     className="ai-header-title"
-                    style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px', color: '#ffffff' }}
+                    style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, letterSpacing: '0.2px', color: '#ffffff' }}
                   >
-                    {t('aiAssistant.title', 'Niyansh AI')}
+                    {t('aiAssistant.title', 'Niyanshu')}
                   </h3>
                   <span
                     style={{
@@ -771,12 +978,54 @@ export default function AIAssistant({ addToCart }) {
                   className="ai-header-subtitle"
                   style={{ margin: 0, fontSize: '11px', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
                 >
-                  {t('aiAssistant.subtitle', 'Wholesale Medicine & Stock Assistant')}
+                  {t('aiAssistant.subtitle', 'Niyansh Pharma Intelligent AI Assistant')}
                 </p>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+              <button
+                onClick={startNewChat}
+                title="New Chat"
+                aria-label="New Chat"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  cursor: 'pointer',
+                  padding: '6px',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              >
+                <Plus size={16} />
+              </button>
+
+              <button
+                onClick={() => setShowHistory((prev) => !prev)}
+                title="Conversation History"
+                aria-label="Conversation History"
+                style={{
+                  background: showHistory ? 'rgba(255, 255, 255, 0.2)' : 'transparent',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  cursor: 'pointer',
+                  padding: '6px',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = showHistory ? 'rgba(255, 255, 255, 0.2)' : 'transparent')}
+              >
+                <History size={15} />
+              </button>
+
               <button
                 onClick={() => setIsExpanded((prev) => !prev)}
                 title={isExpanded ? 'Compact View' : 'Expand View'}
@@ -801,6 +1050,7 @@ export default function AIAssistant({ addToCart }) {
               <button
                 onClick={resetChat}
                 title="Clear Chat"
+                aria-label="Clear Chat"
                 style={{
                   background: 'transparent',
                   border: 'none',
@@ -821,6 +1071,7 @@ export default function AIAssistant({ addToCart }) {
               <button
                 onClick={() => setIsOpen(false)}
                 title="Close"
+                aria-label="Close"
                 style={{
                   background: 'transparent',
                   border: 'none',
@@ -879,6 +1130,86 @@ export default function AIAssistant({ addToCart }) {
             )}
           </div>
 
+          {/* Optional Conversation History Drawer */}
+          {showHistory && (
+            <div
+              style={{
+                backgroundColor: '#f1f5f9',
+                borderBottom: '1px solid #cbd5e1',
+                maxHeight: '190px',
+                overflowY: 'auto',
+                padding: '10px 12px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#0c3d6c' }}>
+                  Recent Conversations ({savedSessions.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={startNewChat}
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: '#0284c7',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  + New Chat
+                </button>
+              </div>
+              {savedSessions.length === 0 ? (
+                <div style={{ fontSize: '11.5px', color: '#64748b', padding: '4px 0' }}>
+                  No saved conversations yet. Start chatting with Niyanshu!
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {savedSessions.map((sess) => (
+                    <div
+                      key={sess.id}
+                      onClick={() => loadSavedSession(sess)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        backgroundColor: sess.id === sessionId ? '#e0f2fe' : '#ffffff',
+                        border: `1px solid ${sess.id === sessionId ? '#7dd3fc' : '#e2e8f0'}`,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: sess.id === sessionId ? 700 : 500,
+                          color: '#0f172a',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          flex: 1,
+                        }}
+                      >
+                        {sess.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => deleteSavedSession(e, sess.id)}
+                        title="Delete conversation"
+                        style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Messages Container */}
           <div
             style={{
@@ -894,10 +1225,13 @@ export default function AIAssistant({ addToCart }) {
             {messages.map((msg, msgIdx) => {
               const isLatestAssistant =
                 msg.sender === 'assistant' && msgIdx === messages.length - 1;
+              const isWelcome = msg.id === 'welcome-1' || msg.id === 'welcome-reset';
+              const hasUserBefore = messages.slice(0, msgIdx).some((m) => m.sender === 'user');
 
               return (
                 <div
                   key={msg.id}
+                  className="niyanshu-msg-anim"
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -910,12 +1244,12 @@ export default function AIAssistant({ addToCart }) {
                       maxWidth: msg.sender === 'user' ? '85%' : '94%',
                       padding: '10px 13px',
                       borderRadius: msg.sender === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                      backgroundColor: msg.sender === 'user' ? '#0c3d6c' : '#ffffff',
+                      backgroundColor: msg.sender === 'user' ? '#0c3d6c' : msg.isError ? '#fef2f2' : '#ffffff',
                       color: msg.sender === 'user' ? '#ffffff' : '#1e293b',
                       fontSize: '13px',
                       lineHeight: '1.5',
                       boxShadow: msg.sender === 'user' ? '0 2px 8px rgba(12, 61, 108, 0.2)' : '0 2px 6px rgba(0, 0, 0, 0.05)',
-                      border: msg.sender === 'user' ? 'none' : '1px solid #e2e8f0',
+                      border: msg.sender === 'user' ? 'none' : msg.isError ? '1px solid #fecaca' : '1px solid #e2e8f0',
                       wordBreak: 'break-word',
                     }}
                   >
@@ -934,6 +1268,64 @@ export default function AIAssistant({ addToCart }) {
                       />
                     )}
                     <FormattedMessage text={msg.text} isUser={msg.sender === 'user'} />
+
+                    {/* Action row for assistant messages: Copy & Regenerate */}
+                    {msg.sender === 'assistant' && !isWelcome && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          marginTop: '8px',
+                          paddingTop: '6px',
+                          borderTop: '1px solid #f1f5f9',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(msg)}
+                          title="Copy response"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            background: 'none',
+                            border: 'none',
+                            color: copiedMsgId === msg.id ? '#15803d' : '#64748b',
+                            fontSize: '10.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          {copiedMsgId === msg.id ? <Check size={11} /> : <Copy size={11} />}
+                          {copiedMsgId === msg.id ? 'Copied' : 'Copy'}
+                        </button>
+
+                        {isLatestAssistant && hasUserBefore && !isLoading && (
+                          <button
+                            type="button"
+                            onClick={handleRegenerateLast}
+                            title="Regenerate response"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              background: 'none',
+                              border: 'none',
+                              color: '#64748b',
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              padding: 0,
+                            }}
+                          >
+                            <RotateCcw size={11} />
+                            Regenerate
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Suggested Products mini-cards */}
@@ -1126,22 +1518,26 @@ export default function AIAssistant({ addToCart }) {
             })}
 
             {isLoading && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 4px' }}>
+              <div className="niyanshu-msg-anim" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 2px' }}>
                 <div
                   style={{
                     backgroundColor: '#ffffff',
                     border: '1px solid #e2e8f0',
-                    borderRadius: '12px',
-                    padding: '8px 14px',
+                    borderRadius: '14px 14px 14px 2px',
+                    padding: '10px 14px',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '6px',
+                    gap: '8px',
                     boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
                   }}
                 >
-                  <Sparkles size={14} className="animate-spin" style={{ color: '#0c3d6c' }} />
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    {t('aiAssistant.consulting', 'Checking live Niyansh Pharma database...')}
+                  <span style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                    <span className="niyanshu-typing-dot" style={{ animationDelay: '0s' }} />
+                    <span className="niyanshu-typing-dot" style={{ animationDelay: '0.18s' }} />
+                    <span className="niyanshu-typing-dot" style={{ animationDelay: '0.36s' }} />
+                  </span>
+                  <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500 }}>
+                    {t('aiAssistant.consulting', 'Niyanshu is thinking...')}
                   </span>
                 </div>
               </div>
@@ -1242,7 +1638,7 @@ export default function AIAssistant({ addToCart }) {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-end' }}>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1273,26 +1669,31 @@ export default function AIAssistant({ addToCart }) {
                 <Camera size={17} />
               </button>
 
-              <input
+              <textarea
                 ref={inputRef}
-                type="text"
+                rows={1}
                 className="no-uppercase ai-chat-input"
                 data-no-uppercase="true"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={t('aiAssistant.inputPlaceholder', 'Ask about medicines, salts, stock, 10+1 schemes...')}
+                placeholder={t('aiAssistant.inputPlaceholder', 'Ask Niyanshu in any language (e.g. tav, headache, supplier, stock)...')}
                 disabled={isLoading}
                 style={{
                   flex: 1,
-                  padding: '10px 12px',
+                  padding: '9px 12px',
                   fontSize: '13px',
+                  lineHeight: '1.4',
                   textTransform: 'none',
                   border: '1px solid #cbd5e1',
                   borderRadius: '10px',
                   outline: 'none',
                   backgroundColor: '#f8fafc',
                   color: '#0f172a',
+                  resize: 'none',
+                  overflowY: 'auto',
+                  maxHeight: '110px',
+                  fontFamily: 'inherit',
                   transition: 'border-color 0.2s',
                 }}
                 onFocus={(e) => (e.target.style.borderColor = '#0c3d6c')}

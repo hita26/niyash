@@ -548,6 +548,86 @@
   .np-embla-slide[data-active="true"] .np-slide-overlay-content {
     animation: npSlideContentIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  .hero-dynamic-copy {
+    animation: npSlideContentIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Embedded Hero Slider (Right Hero Column) & Synced Bottom Trust Strip */
+.np-hero-slider-shell.np-hero-slider-embedded {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 20px 44px rgba(4, 18, 36, 0.38), 0 0 0 1px rgba(134, 239, 172, 0.12);
+}
+
+.np-hero-slider-embedded .np-embla-slide {
+  height: clamp(235px, 26vw, 370px);
+}
+
+@media (max-width: 960px) {
+  .np-hero-slider-embedded .np-embla-slide {
+    height: clamp(220px, 46vw, 320px);
+  }
+}
+
+@media (max-width: 640px) {
+  .np-hero-slider-embedded .np-embla-slide {
+    height: clamp(200px, 54vw, 270px);
+  }
+}
+
+.hero-bottom-trust-strip {
+  margin-top: 26px;
+  border-radius: 16px;
+  padding: 14px 18px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(220px, 1.3fr);
+  gap: 12px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.hero-strip-stat {
+  padding: 6px 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  min-width: 0;
+}
+
+.hero-strip-desk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.24);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .hero-bottom-trust-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .hero-strip-stat {
+    border-right: none;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .hero-strip-desk {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 420px) {
+  .hero-bottom-trust-strip {
+    padding: 12px;
+  }
 }
 
 /* ==========================================

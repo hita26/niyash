@@ -28,6 +28,7 @@ function Home({ addToCart }) {
   const initialHome = useMemo(() => getCachedHomeContent(), []);
 
   const [heroSearch, setHeroSearch] = useState('');
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [liveProductsCount, setLiveProductsCount] = useState(initialHome?.liveProductsCount || 500);
   const [liveCompaniesCount, setLiveCompaniesCount] = useState(initialHome?.liveCompaniesCount || 15);
   const [isBannerLoading, setIsBannerLoading] = useState(!Array.isArray(initialBanners?.heroSlides));
@@ -334,6 +335,42 @@ function Home({ addToCart }) {
     window.open(`https://wa.me/919909923130?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
+  const enabledHeroSlides = useMemo(
+    () =>
+      Array.isArray(heroSlides)
+        ? heroSlides.filter((s) => s && s.enabled !== false && typeof s.image === 'string' && s.image.trim().length > 0)
+        : [],
+    [heroSlides]
+  );
+
+  const safeSlideIndex =
+    enabledHeroSlides.length > 0 ? Math.min(activeSlideIndex, enabledHeroSlides.length - 1) : 0;
+  const activeSlide = enabledHeroSlides[safeSlideIndex] || null;
+  const showEmbeddedSlider = enabledHeroSlides.length > 0 || isBannerLoading;
+
+  const splitSlideHeadline = (rawTitle) => {
+    const clean = (rawTitle || '').trim();
+    if (!clean) return null;
+    const words = clean.split(/\s+/);
+    if (words.length <= 2) {
+      return { lead: '', highlight: clean };
+    }
+    const highlightCount = words.length >= 4 ? 2 : 1;
+    return {
+      lead: words.slice(0, words.length - highlightCount).join(' '),
+      highlight: words.slice(words.length - highlightCount).join(' '),
+    };
+  };
+
+  const dynamicHeadline = splitSlideHeadline(activeSlide?.title);
+  const activeBadgeText = (activeSlide?.badge || '').trim() || t('hero.badge', 'Authorized Wholesale & Distribution • PAN India');
+  const activeSubtitleText =
+    (activeSlide?.subtitle || '').trim() ||
+    t('hero.subtitle', 'Niyansh Pharma delivers genuine healthcare formulations, generic medicines, and hospital consumables from certified manufacturers with verified batch compliance and prompt delivery across Saurashtra & Gujarat.');
+  const activeCtaText = (activeSlide?.ctaText || '').trim();
+  const activeCtaLink = (activeSlide?.ctaLink || '').trim() || '/products';
+  const isExternalCta = /^https?:\/\//i.test(activeCtaLink);
+
   return (
     <div style={{ width: '100%' }} className="animate-fade-in">
       
@@ -343,110 +380,199 @@ function Home({ addToCart }) {
           ? `linear-gradient(135deg, rgba(10, 48, 86, 0.96), rgba(20, 83, 138, 0.91)), url("${heroBgImage}")`
           : 'linear-gradient(135deg, rgba(10, 48, 86, 0.98), rgba(20, 83, 138, 0.94))',
         backgroundSize: 'cover', backgroundPosition: 'center', color: '#ffffff',
-        padding: 'clamp(26px, 4.2vw, 44px) 0 clamp(30px, 4.8vw, 50px) 0', position: 'relative', overflow: 'hidden'
+        padding: 'clamp(26px, 4.2vw, 44px) 0 clamp(26px, 4.2vw, 44px) 0', position: 'relative', overflow: 'hidden'
       }}>
         {/* Floating Molecule Particle Mesh (Polpharma & Moderna Style) */}
         <PharmaMoleculesCanvas particleCount={36} speed={0.42} />
 
-        <div className="container hero-container-grid" style={{ position: 'relative', zIndex: 2 }}>
-          <div style={{ minWidth: 0 }}>
-            {/* Live Gujarat Dispatch Pulse Badge */}
-            <div className="live-dispatch-pulse" style={{ backgroundColor: 'rgba(34, 197, 94, 0.16)', border: '1px solid rgba(74, 222, 128, 0.45)', padding: '6px 14px', borderRadius: '30px', fontSize: 'clamp(0.72rem, 2.5vw, 0.82rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.6px', color: '#86efac', marginBottom: '16px', maxWidth: '100%' }}>
-              <span className="live-pulse-dot" />
-              <span>{t('hero.badge', 'Authorized Wholesale & Distribution • PAN India')}</span>
-            </div>
-            
-            <h1 style={{ fontSize: 'clamp(1.75rem, 4.8vw, 3.2rem)', color: '#ffffff', lineHeight: '1.18', fontWeight: '800', marginBottom: '16px', fontFamily: 'Outfit' }}>
-              {t('hero.title', 'Your Trusted Partner in')} <br />
-              <span style={{ color: '#86efac' }}>{t('hero.titleHighlight', 'Pharma, OTC & Surgical')}</span> {t('hero.titleEnd', 'Supplies')}
-            </h1>
-            
-            <p style={{ fontSize: 'clamp(0.92rem, 2.5vw, 1.08rem)', color: '#e2e8f0', marginBottom: '24px', maxWidth: '620px', fontWeight: '400', lineHeight: '1.65' }}>
-              {t('hero.subtitle', 'Niyansh Pharma delivers genuine healthcare formulations, generic medicines, and hospital consumables from certified manufacturers with verified batch compliance and prompt delivery across Saurashtra & Gujarat.')}
-            </p>
+        <div className="container" style={{ position: 'relative', zIndex: 2 }}>
+          <div className="hero-container-grid">
+            <div style={{ minWidth: 0 }}>
+              <div key={activeSlide?.id || `hero-slide-${safeSlideIndex}`} className="hero-dynamic-copy">
+                {/* Live Pulse / Slide Badge */}
+                <div className="live-dispatch-pulse" style={{ backgroundColor: 'rgba(34, 197, 94, 0.16)', border: '1px solid rgba(74, 222, 128, 0.45)', padding: '6px 14px', borderRadius: '30px', fontSize: 'clamp(0.72rem, 2.5vw, 0.82rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.6px', color: '#86efac', marginBottom: '16px', maxWidth: '100%' }}>
+                  <span className="live-pulse-dot" />
+                  <span>{activeBadgeText}</span>
+                </div>
 
-            {/* High-Impact Action CTAs for Chemists */}
-            <div className="hero-cta-buttons" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '0' }}>
-              <Link to="/companies" className="btn btn-secondary card-hover-pharma" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                <Building2 size={18} /> {t('hero.browseCompanies', 'Browse Pharma Companies')}
-              </Link>
-              <Link to="/quick-order" className="btn card-hover-pharma hero-quick-order-btn" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'linear-gradient(135deg, #ffffff 0%, #e0f2fe 100%)', color: '#0c3d6c' }}>
-                <Package size={18} /> {t('hero.quickOrder', 'Fast Quick Order ⚡')}
-              </Link>
-              <button onClick={handleQuickWhatsApp} className="btn card-hover-pharma hero-whatsapp-btn" style={{ border: '1.5px solid rgba(255,255,255,0.85)', backgroundColor: 'rgba(16, 185, 129, 0.16)', color: '#ffffff', padding: '12px 20px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                <MessageSquare size={17} /> {t('hero.whatsappOrder', 'WhatsApp Order')}
-              </button>
+                <h1 style={{ fontSize: 'clamp(1.7rem, 4.2vw, 2.95rem)', color: '#ffffff', lineHeight: '1.16', fontWeight: '800', marginBottom: '14px', fontFamily: 'Outfit' }}>
+                  {dynamicHeadline ? (
+                    <>
+                      {dynamicHeadline.lead && <>{dynamicHeadline.lead} </>}
+                      <span style={{ color: '#86efac' }}>{dynamicHeadline.highlight}</span>
+                    </>
+                  ) : (
+                    <>
+                      {t('hero.title', 'Your Trusted Partner in')} <br />
+                      <span style={{ color: '#86efac' }}>{t('hero.titleHighlight', 'Pharma, OTC & Surgical')}</span> {t('hero.titleEnd', 'Supplies')}
+                    </>
+                  )}
+                </h1>
+
+                <p style={{ fontSize: 'clamp(0.92rem, 2.3vw, 1.05rem)', color: '#e2e8f0', marginBottom: '22px', maxWidth: '600px', fontWeight: '400', lineHeight: '1.62' }}>
+                  {activeSubtitleText}
+                </p>
+
+                {/* High-Impact Action CTAs (synced primary CTA + persistent B2B actions) */}
+                <div className="hero-cta-buttons" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '0' }}>
+                  {activeCtaText ? (
+                    isExternalCta ? (
+                      <a href={activeCtaLink} target="_blank" rel="noopener noreferrer" className="btn btn-secondary card-hover-pharma" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <span>{activeCtaText}</span> <ArrowRight size={17} />
+                      </a>
+                    ) : (
+                      <Link to={activeCtaLink} className="btn btn-secondary card-hover-pharma" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <span>{activeCtaText}</span> <ArrowRight size={17} />
+                      </Link>
+                    )
+                  ) : (
+                    <Link to="/companies" className="btn btn-secondary card-hover-pharma" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Building2 size={18} /> {t('hero.browseCompanies', 'Browse Pharma Companies')}
+                    </Link>
+                  )}
+
+                  {activeCtaLink !== '/quick-order' ? (
+                    <Link to="/quick-order" className="btn card-hover-pharma hero-quick-order-btn" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'linear-gradient(135deg, #ffffff 0%, #e0f2fe 100%)', color: '#0c3d6c' }}>
+                      <Package size={18} /> {t('hero.quickOrder', 'Fast Quick Order ⚡')}
+                    </Link>
+                  ) : (
+                    <Link to="/companies" className="btn card-hover-pharma hero-quick-order-btn" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'linear-gradient(135deg, #ffffff 0%, #e0f2fe 100%)', color: '#0c3d6c' }}>
+                      <Building2 size={18} /> {t('hero.browseCompanies', 'Browse Pharma Companies')}
+                    </Link>
+                  )}
+
+                  <button onClick={handleQuickWhatsApp} className="btn card-hover-pharma hero-whatsapp-btn" style={{ border: '1.5px solid rgba(255,255,255,0.85)', backgroundColor: 'rgba(16, 185, 129, 0.16)', color: '#ffffff', padding: '12px 20px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <MessageSquare size={17} /> {t('hero.whatsappOrder', 'WhatsApp Order')}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Embedded Hero Slider (syncs left copy automatically) or Wholesale Stats Fallback */}
+            <div style={{ minWidth: 0 }}>
+              {showEmbeddedSlider ? (
+                <ErrorBoundary fallback={null}>
+                  <HeroSlider
+                    slides={heroSlides}
+                    loading={isBannerLoading}
+                    embedded
+                    showOverlay={false}
+                    onSlideChange={setActiveSlideIndex}
+                  />
+                </ErrorBoundary>
+              ) : (
+                <div className="hero-trust-card pharma-glass-card float-gentle" style={{
+                  borderRadius: '20px', padding: 'clamp(16px, 3vw, 28px)', minWidth: 0
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '18px', borderBottom: '1px solid rgba(255, 255, 255, 0.15)', paddingBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Sparkles size={18} color="#86efac" />
+                      <h3 style={{ color: '#ffffff', fontSize: 'clamp(1rem, 3vw, 1.2rem)', fontWeight: '700', margin: 0 }}>
+                        {t('hero.wholesaleAdvantage', 'Wholesale Advantage')}
+                      </h3>
+                    </div>
+                    <span style={{ fontSize: '0.72rem', backgroundColor: '#22c55e', color: '#ffffff', fontWeight: '800', padding: '2px 8px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span className="live-pulse-dot" style={{ width: 6, height: 6 }} /> {t('hero.liveB2B', 'LIVE B2B')}
+                    </span>
+                  </div>
+
+                  <div className="hero-stat-grid" style={{ marginBottom: '18px' }}>
+                    <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div style={{ fontSize: 'clamp(1.15rem, 3.2vw, 1.45rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
+                        <AnimatedCounter end={liveProductsCount} suffix="+" className="animated-stat-glow" />
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statFormulationsLabel', 'WHO-GMP Formulations')}</div>
+                    </div>
+                    <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div style={{ fontSize: 'clamp(1.15rem, 3.2vw, 1.45rem)', fontWeight: '800', color: '#86efac', lineHeight: 1.1 }}>
+                        <AnimatedCounter end={liveCompaniesCount} suffix="+" className="animated-stat-glow" style={{ color: '#86efac' }} />
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statCompaniesLabel', 'Pharma Manufacturers')}</div>
+                    </div>
+                    <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div style={{ fontSize: 'clamp(1.05rem, 3vw, 1.25rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
+                        <AnimatedCounter end={100} suffix="%" className="animated-stat-glow" />
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statSupplyChainLabel', 'WHO-GMP Verified Batch')}</div>
+                    </div>
+                    <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div style={{ fontSize: 'clamp(1.05rem, 3vw, 1.25rem)', fontWeight: '800', color: '#93c5fd', lineHeight: 1.1 }}>
+                        <AnimatedCounter end={99.8} decimals={1} suffix="%" className="animated-stat-glow" style={{ color: '#93c5fd' }} />
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statDispatchLabel', 'Same-Day Dispatch Rate')}</div>
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '12px 14px', backgroundColor: 'rgba(0,0,0,0.25)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <span style={{ fontSize: '0.74rem', color: '#cbd5e1', display: 'block' }}>{t('hero.callWholesaleDesk', 'Call Wholesale Desk:')}</span>
+                      <a href="tel:+919909923130" style={{ color: '#ffffff', fontWeight: '700', fontSize: '1rem', textDecoration: 'none', whiteSpace: 'nowrap' }}>+91 99099 23130</a>
+                    </div>
+                    <a 
+                      href="https://wa.me/919909923130?text=Hello%20Niyansh%20Pharma%2C%20I%20would%20like%20to%20place%20a%20wholesale%20order." 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="card-hover-pharma"
+                      style={{ backgroundColor: '#22c55e', color: '#ffffff', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none', minHeight: '38px', boxShadow: '0 4px 12px rgba(34, 197, 94, 0.4)' }}
+                    >
+                      <MessageSquare size={14} /> WhatsApp
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Wholesale Trust & Real-time Live Statistics Card */}
-          <div className="hero-trust-card pharma-glass-card float-gentle" style={{
-            borderRadius: '20px', padding: 'clamp(16px, 3vw, 28px)', minWidth: 0
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '18px', borderBottom: '1px solid rgba(255, 255, 255, 0.15)', paddingBottom: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Sparkles size={18} color="#86efac" />
-                <h3 style={{ color: '#ffffff', fontSize: 'clamp(1rem, 3vw, 1.2rem)', fontWeight: '700', margin: 0 }}>
-                  {t('hero.wholesaleAdvantage', 'Wholesale Advantage')}
-                </h3>
-              </div>
-              <span style={{ fontSize: '0.72rem', backgroundColor: '#22c55e', color: '#ffffff', fontWeight: '800', padding: '2px 8px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <span className="live-pulse-dot" style={{ width: 6, height: 6 }} /> {t('hero.liveB2B', 'LIVE B2B')}
-              </span>
-            </div>
-
-            {/* Dynamic Stat Grid with Animated Counters */}
-            <div className="hero-stat-grid" style={{ marginBottom: '18px' }}>
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <div style={{ fontSize: 'clamp(1.15rem, 3.2vw, 1.45rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
+          {/* Compact Wholesale Advantage Live Trust Strip below Hero Slider */}
+          {showEmbeddedSlider && (
+            <div className="hero-bottom-trust-strip pharma-glass-card">
+              <div className="hero-strip-stat">
+                <div style={{ fontSize: 'clamp(1.1rem, 2.4vw, 1.35rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
                   <AnimatedCounter end={liveProductsCount} suffix="+" className="animated-stat-glow" />
                 </div>
-                <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statFormulationsLabel', 'WHO-GMP Formulations')}</div>
+                <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t('hero.statFormulationsLabel', 'Quality Formulations')}</div>
               </div>
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <div style={{ fontSize: 'clamp(1.15rem, 3.2vw, 1.45rem)', fontWeight: '800', color: '#86efac', lineHeight: 1.1 }}>
+
+              <div className="hero-strip-stat">
+                <div style={{ fontSize: 'clamp(1.1rem, 2.4vw, 1.35rem)', fontWeight: '800', color: '#86efac', lineHeight: 1.1 }}>
                   <AnimatedCounter end={liveCompaniesCount} suffix="+" className="animated-stat-glow" style={{ color: '#86efac' }} />
                 </div>
-                <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statCompaniesLabel', 'Pharma Manufacturers')}</div>
+                <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t('hero.statCompaniesLabel', 'Pharma Network')}</div>
               </div>
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <div style={{ fontSize: 'clamp(1.05rem, 3vw, 1.25rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
+
+              <div className="hero-strip-stat">
+                <div style={{ fontSize: 'clamp(1.1rem, 2.4vw, 1.35rem)', fontWeight: '800', color: '#ffffff', lineHeight: 1.1 }}>
                   <AnimatedCounter end={100} suffix="%" className="animated-stat-glow" />
                 </div>
-                <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statSupplyChainLabel', 'WHO-GMP Verified Batch')}</div>
+                <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t('hero.statSupplyChainLabel', 'Certified Supply Chain')}</div>
               </div>
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <div style={{ fontSize: 'clamp(1.05rem, 3vw, 1.25rem)', fontWeight: '800', color: '#93c5fd', lineHeight: 1.1 }}>
+
+              <div className="hero-strip-stat">
+                <div style={{ fontSize: 'clamp(1.1rem, 2.4vw, 1.35rem)', fontWeight: '800', color: '#93c5fd', lineHeight: 1.1 }}>
                   <AnimatedCounter end={99.8} decimals={1} suffix="%" className="animated-stat-glow" style={{ color: '#93c5fd' }} />
                 </div>
-                <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '4px' }}>{t('hero.statDispatchLabel', 'Same-Day Dispatch Rate')}</div>
+                <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t('hero.statDispatchLabel', 'Dispatch in Saurashtra')}</div>
               </div>
-            </div>
 
-            {/* Direct Order Help */}
-            <div style={{ padding: '12px 14px', backgroundColor: 'rgba(0,0,0,0.25)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-              <div>
-                <span style={{ fontSize: '0.74rem', color: '#cbd5e1', display: 'block' }}>{t('hero.callWholesaleDesk', 'Call Wholesale Desk:')}</span>
-                <a href="tel:+919909923130" style={{ color: '#ffffff', fontWeight: '700', fontSize: '1rem', textDecoration: 'none', whiteSpace: 'nowrap' }}>+91 99099 23130</a>
+              <div className="hero-strip-desk">
+                <div>
+                  <span style={{ fontSize: '0.72rem', color: '#cbd5e1', display: 'block' }}>{t('hero.callWholesaleDesk', 'Call Wholesale Desk:')}</span>
+                  <a href="tel:+919909923130" style={{ color: '#ffffff', fontWeight: '700', fontSize: '0.96rem', textDecoration: 'none', whiteSpace: 'nowrap' }}>+91 99099 23130</a>
+                </div>
+                <a
+                  href="https://wa.me/919909923130?text=Hello%20Niyansh%20Pharma%2C%20I%20would%20like%20to%20place%20a%20wholesale%20order."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="card-hover-pharma"
+                  style={{ backgroundColor: '#22c55e', color: '#ffffff', padding: '7px 12px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none', minHeight: '34px', boxShadow: '0 4px 12px rgba(34, 197, 94, 0.35)' }}
+                >
+                  <MessageSquare size={14} /> WhatsApp
+                </a>
               </div>
-              <a 
-                href="https://wa.me/919909923130?text=Hello%20Niyansh%20Pharma%2C%20I%20would%20like%20to%20place%20a%20wholesale%20order." 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="card-hover-pharma"
-                style={{ backgroundColor: '#22c55e', color: '#ffffff', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none', minHeight: '38px', boxShadow: '0 4px 12px rgba(34, 197, 94, 0.4)' }}
-              >
-                <MessageSquare size={14} /> WhatsApp
-              </a>
             </div>
-          </div>
+          )}
         </div>
       </section>
-
-      {/* Admin-Managed Adaptive Crop-Free Hero Slider */}
-      <ErrorBoundary fallback={null}>
-        <HeroSlider slides={heroSlides} loading={isBannerLoading} />
-      </ErrorBoundary>
 
       {/* Shop By Category Section */}
       <section className="section" style={{ backgroundColor: 'var(--bg-surface)' }}>

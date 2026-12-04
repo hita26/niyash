@@ -504,8 +504,8 @@ export default function PharmaMoleculesCanvas({
       // 6. Official Transparent NP NIYANSH PHARMA Hologram Logo inside Circular Chamber
       if (heroLogoImg && heroLogoImg.complete && heroLogoImg.naturalWidth > 0) {
         ctx.save();
-        const alphaBrand = 0.52 + breathing * 0.10;
-        const targetW = baseR * 1.18;
+        const alphaBrand = 0.56 + breathing * 0.10;
+        const targetW = baseR * 1.32;
         const targetH = targetW * (heroLogoImg.naturalHeight / heroLogoImg.naturalWidth);
         ctx.globalAlpha = alphaBrand;
         ctx.shadowColor = 'rgba(56, 189, 248, 0.35)';

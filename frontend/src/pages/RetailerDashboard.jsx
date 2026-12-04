@@ -43,6 +43,11 @@ import SkeletonLoader from '../components/SkeletonLoader';
 import RetailerAnalyticsPanel from '../components/RetailerAnalyticsPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
+import {
+  getDispatchDisplayFields,
+  getDispatchModeLabel,
+  getDispatchModeMeta
+} from '../utils/dispatchUtils';
 import { toast } from 'sonner';
 
 export default function RetailerDashboard({ reorderToCart }) {
@@ -102,35 +107,33 @@ export default function RetailerDashboard({ reorderToCart }) {
   const shopName = rawShopName.toLowerCase() === 'retail pharmacy' ? 'Haritas Pharma' : rawShopName;
 
   // 1. Fetch Orders for this retailer with safety timeout
+  const fetchOrders = useCallback(async (isSilent = false) => {
+    if (!isSilent) setLoadingOrders(true);
+    try {
+      const queryParams = new URLSearchParams();
+      if (cleanMobile) queryParams.append('retailerMobile', cleanMobile);
+      queryParams.append('limit', '50');
+
+      const res = await fetch(`/api/orders?${queryParams.toString()}`, {
+        headers: {
+          'x-silent-request': 'true',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setOrders(data.orders || []);
+      }
+    } catch (err) {
+      console.error('Error fetching retailer orders:', err);
+    } finally {
+      if (!isSilent) setLoadingOrders(false);
+    }
+  }, [cleanMobile, token]);
+
   useEffect(() => {
     let isMounted = true;
-    const fetchOrders = async () => {
-      setLoadingOrders(true);
-      try {
-        const queryParams = new URLSearchParams();
-        if (cleanMobile) queryParams.append('retailerMobile', cleanMobile);
-        queryParams.append('limit', '50');
-
-        const res = await fetch(`/api/orders?${queryParams.toString()}`, {
-          headers: {
-            'x-silent-request': 'true',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-          }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted) {
-            setOrders(data.orders || []);
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching retailer orders:', err);
-      } finally {
-        if (isMounted) setLoadingOrders(false);
-      }
-    };
-
-    fetchOrders();
+    fetchOrders(false);
 
     // Guard: Loading never hangs beyond 1.5 seconds
     const timer = setTimeout(() => {
@@ -141,7 +144,7 @@ export default function RetailerDashboard({ reorderToCart }) {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [cleanMobile]);
+  }, [fetchOrders]);
 
   // 2. Fetch Ledger & Outstanding Balance with safety timeout
   useEffect(() => {
@@ -213,12 +216,16 @@ export default function RetailerDashboard({ reorderToCart }) {
       fetchSchemes(true);
     } else if (
       event.type === SYNC_EVENTS.PRODUCT_UPDATED ||
-      event.type === SYNC_EVENTS.PRODUCT_CREATED ||
-      event.type === 'TAB_FOCUSED_REVALIDATE'
+      event.type === SYNC_EVENTS.PRODUCT_CREATED
     ) {
       fetchSchemes(true);
+    } else if (event.type === SYNC_EVENTS.ORDER_MUTATED) {
+      fetchOrders(true);
+    } else if (event.type === 'TAB_FOCUSED_REVALIDATE') {
+      fetchSchemes(true);
+      fetchOrders(true);
     }
-  }, [fetchSchemes]);
+  }, [fetchSchemes, fetchOrders]);
 
   // Format currency helper in Indian Rupee
   const formatINR = (val) => {
@@ -275,10 +282,18 @@ export default function RetailerDashboard({ reorderToCart }) {
 
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
+    const q = orderSearch.trim().toLowerCase();
+    const dd = o.dispatchDetails || {};
     const matchesSearch =
-      !orderSearch ||
-      o.orderNumber?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-      o.items?.some((it) => it.productName?.toLowerCase().includes(orderSearch.toLowerCase()));
+      !q ||
+      o.orderNumber?.toLowerCase().includes(q) ||
+      o.trackingId?.toLowerCase().includes(q) ||
+      dd.trackingId?.toLowerCase().includes(q) ||
+      dd.biltyNo?.toLowerCase().includes(q) ||
+      dd.courierName?.toLowerCase().includes(q) ||
+      dd.transportName?.toLowerCase().includes(q) ||
+      dd.personName?.toLowerCase().includes(q) ||
+      o.items?.some((it) => it.productName?.toLowerCase().includes(q));
     const matchesStatus = orderStatusFilter === 'All' || o.orderStatus === orderStatusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -973,7 +988,7 @@ export default function RetailerDashboard({ reorderToCart }) {
                   type="text"
                   className="no-uppercase retailer-order-search-input"
                   data-no-uppercase="true"
-                  placeholder="Search order # or medicine..."
+                  placeholder="Search order #, track ID, bilty, or medicine..."
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
                   style={{
@@ -1133,10 +1148,49 @@ export default function RetailerDashboard({ reorderToCart }) {
                             }}>
                               Payment: {order.paymentStatus || 'Pending'}
                             </span>
+                            {order.trackingId && (
+                              <span style={{
+                                backgroundColor: '#f1f5f9',
+                                color: '#0c3d6c',
+                                border: '1px solid #cbd5e1',
+                                padding: '2px 8px',
+                                borderRadius: '20px',
+                                fontSize: '0.71rem',
+                                fontWeight: '800',
+                                fontFamily: 'monospace'
+                              }}>
+                                Track ID: {order.trackingId}
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-light)', marginTop: '2px' }}>
                             Placed on {new Date(order.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                           </div>
+                          {order.dispatchDetails?.mode && (
+                            <div style={{
+                              marginTop: '6px',
+                              display: 'inline-flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              backgroundColor: getDispatchModeMeta(order.dispatchDetails.mode)?.bg || '#eff6ff',
+                              border: `1px solid ${getDispatchModeMeta(order.dispatchDetails.mode)?.border || '#bfdbfe'}`,
+                              fontSize: '0.74rem',
+                              color: 'var(--text-dark)'
+                            }}>
+                              <span style={{ fontWeight: '800', color: getDispatchModeMeta(order.dispatchDetails.mode)?.accent || '#0c3d6c', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <Truck size={12} /> {getDispatchModeLabel(order.dispatchDetails.mode)}
+                              </span>
+                              {getDispatchDisplayFields(order.dispatchDetails).map((f) => (
+                                <span key={f.label}>
+                                  <span style={{ color: 'var(--text-medium)' }}>{f.label}:</span>{' '}
+                                  <strong style={{ fontFamily: f.type === 'code' ? 'monospace' : 'inherit' }}>{f.value}</strong>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
@@ -1206,7 +1260,9 @@ export default function RetailerDashboard({ reorderToCart }) {
                                 taxableSubtotal: order.subTotal || 0,
                                 totalGstAmount: order.gstAmount || 0,
                                 grandTotal: order.grandTotal || 0,
-                                paymentStatus: order.paymentStatus || 'Pending'
+                                paymentStatus: order.paymentStatus || 'Pending',
+                                trackingId: order.trackingId || '',
+                                dispatchDetails: order.dispatchDetails || null
                               })}
                               style={{
                                 backgroundColor: '#eff6ff',

@@ -1165,6 +1165,7 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
     // Display Success Modal
     setSuccessModalData({
       orderNumber: (savedOrderResult && savedOrderResult.orderNumber) || orderNo,
+      trackingId: (savedOrderResult && savedOrderResult.trackingId) || '',
       timestamp: new Date().toLocaleString('en-IN'),
       grandTotal: commercialBilling.grandTotal,
       totalBoxes: commercialBilling.totalBoxes,
@@ -3286,6 +3287,12 @@ _Rajkot Wholesale Hub | Support: +91 9316566894_`;
                 <span style={{ color: '#64748b' }}>Order Number:</span>
                 <span style={{ fontWeight: '800', color: '#0c3d6c' }}>{successModalData.orderNumber}</span>
               </div>
+              {successModalData.trackingId && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                  <span style={{ color: '#64748b' }}>Tracking ID:</span>
+                  <span style={{ fontWeight: '800', color: '#0284c7', fontFamily: 'monospace' }}>{successModalData.trackingId}</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ color: '#64748b' }}>Store Name:</span>
                 <span style={{ fontWeight: '700', color: '#0f172a' }}>{successModalData.shopName}</span>

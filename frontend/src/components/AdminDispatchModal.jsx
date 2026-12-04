@@ -1,0 +1,757 @@
+import React, { useState, useEffect } from 'react';
+import {
+  XCircle,
+  UserCheck,
+  Package,
+  Truck,
+  Sparkles,
+  Copy,
+  CheckCheck,
+  Calendar,
+  Phone,
+  User,
+  FileText,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  DISPATCH_MODES,
+  POPULAR_COURIERS,
+  generateTrackingId,
+  getTodayDateInput,
+} from '../utils/dispatchUtils';
+
+const MODE_ICONS = {
+  in_person: UserCheck,
+  courier: Package,
+  transport: Truck,
+};
+
+/**
+ * Admin 3-Option Dispatch Modal
+ * Opens whenever an order is marked as Dispatched (or edited while Dispatched).
+ * Supports:
+ *  1. In Person -> Person Name, Contact, Date
+ *  2. Courier   -> Courier Name, Tracking ID (auto-generated or custom), Date
+ *  3. Transport -> Transport Name, Bilty No, Date
+ */
+export default function AdminDispatchModal({
+  order,
+  isOpen,
+  onClose,
+  onSubmitDispatch,
+  onGenerateTrackingId,
+}) {
+  const [mode, setMode] = useState('courier');
+  const [dispatchDate, setDispatchDate] = useState(getTodayDateInput());
+
+  // Option 1: In Person
+  const [personName, setPersonName] = useState('');
+  const [contact, setContact] = useState('');
+
+  // Option 2: Courier
+  const [courierName, setCourierName] = useState('');
+  const [courierTrackingId, setCourierTrackingId] = useState('');
+
+  // Option 3: Transport
+  const [transportName, setTransportName] = useState('');
+  const [biltyNo, setBiltyNo] = useState('');
+
+  const [orderTrackingId, setOrderTrackingId] = useState('');
+  const [copiedId, setCopiedId] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Hydrate modal fields when order opens
+  useEffect(() => {
+    if (!isOpen || !order) return;
+    const dd = order.dispatchDetails || {};
+    const existingOrderTrk = order.trackingId || '';
+    const initialOrderTrk = existingOrderTrk || generateTrackingId();
+
+    setMode(dd.mode && ['in_person', 'courier', 'transport'].includes(dd.mode) ? dd.mode : 'in_person');
+    setDispatchDate(dd.dispatchDate || getTodayDateInput());
+    setPersonName(dd.personName || '');
+    setContact(dd.contact || '');
+    setCourierName(dd.courierName || '');
+    setCourierTrackingId(dd.trackingId || initialOrderTrk);
+    setTransportName(dd.transportName || '');
+    setBiltyNo(dd.biltyNo || '');
+    setOrderTrackingId(initialOrderTrk);
+    setErrorMsg('');
+    setCopiedId(false);
+    setIsSubmitting(false);
+  }, [isOpen, order]);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
+
+  if (!isOpen || !order) return null;
+
+  const handleCopyTracking = (val) => {
+    const text = val || orderTrackingId;
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 1800);
+  };
+
+  const handleGenerateCourierTrackId = () => {
+    const fresh = generateTrackingId();
+    setCourierTrackingId(fresh);
+    if (!order.trackingId) {
+      setOrderTrackingId(fresh);
+    }
+    setErrorMsg('');
+  };
+
+  const handleGenerateOrderTrackId = async () => {
+    if (onGenerateTrackingId && !String(order._id || '').startsWith('ord-')) {
+      const updated = await onGenerateTrackingId(order, true);
+      if (updated?.trackingId) {
+        setOrderTrackingId(updated.trackingId);
+        if (!courierTrackingId) setCourierTrackingId(updated.trackingId);
+        return;
+      }
+    }
+    const fresh = generateTrackingId();
+    setOrderTrackingId(fresh);
+    if (!courierTrackingId) setCourierTrackingId(fresh);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (!dispatchDate) {
+      setErrorMsg('Please select a Dispatch Date.');
+      return;
+    }
+
+    let dispatchDetails = {
+      mode,
+      dispatchDate,
+    };
+
+    if (mode === 'in_person') {
+      const trimmedName = personName.trim();
+      const cleanContact = contact.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (!trimmedName) {
+        setErrorMsg('Please enter the Person Name for In Person dispatch.');
+        return;
+      }
+      if (cleanContact.length !== 10) {
+        setErrorMsg('Please enter a valid 10-digit Contact number.');
+        return;
+      }
+      dispatchDetails.personName = trimmedName;
+      dispatchDetails.contact = cleanContact;
+    } else if (mode === 'courier') {
+      const trimmedCourier = courierName.trim();
+      const finalTrackId = courierTrackingId.trim() || orderTrackingId || generateTrackingId();
+      if (!trimmedCourier) {
+        setErrorMsg('Please enter the Courier Name.');
+        return;
+      }
+      if (!finalTrackId) {
+        setErrorMsg('Please enter or generate a Courier Tracking ID.');
+        return;
+      }
+      dispatchDetails.courierName = trimmedCourier;
+      dispatchDetails.trackingId = finalTrackId;
+    } else if (mode === 'transport') {
+      const trimmedTransport = transportName.trim();
+      const trimmedBilty = biltyNo.trim();
+      if (!trimmedTransport) {
+        setErrorMsg('Please enter the Transport Name.');
+        return;
+      }
+      if (!trimmedBilty) {
+        setErrorMsg('Please enter the Bilty No / LR Number.');
+        return;
+      }
+      dispatchDetails.transportName = trimmedTransport;
+      dispatchDetails.biltyNo = trimmedBilty;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const ok = await onSubmitDispatch(order, dispatchDetails, orderTrackingId);
+      if (ok) {
+        onClose();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const activeModeMeta = DISPATCH_MODES.find((m) => m.key === mode) || DISPATCH_MODES[0];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dispatch-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) onClose();
+      }}
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(15, 23, 42, 0.62)',
+        backdropFilter: 'blur(4px)',
+        zIndex: 1200,
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '16px',
+      }}
+    >
+      <div
+        className="card admin-modal-card"
+        style={{
+          maxWidth: '620px',
+          width: '100%',
+          maxHeight: '92vh',
+          overflowY: 'auto',
+          borderRadius: '16px',
+          padding: '22px',
+          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
+        }}
+      >
+        {/* Header */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            borderBottom: '1px solid var(--border-light, #e2e8f0)',
+            paddingBottom: '14px',
+            marginBottom: '16px',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: '800',
+                color: 'var(--primary-blue, #0c3d6c)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <Truck size={14} /> Order Dispatch &amp; Tracking
+            </span>
+            <h2
+              id="dispatch-modal-title"
+              style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-dark, #0f172a)', margin: '3px 0 2px' }}
+            >
+              Dispatch #{order.orderNumber}
+            </h2>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-medium, #475569)' }}>
+              {order.shopName} • Ph: {order.retailerMobile}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Close dispatch modal"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-medium, #64748b)',
+              cursor: 'pointer',
+              padding: '4px',
+            }}
+          >
+            <XCircle size={22} />
+          </button>
+        </div>
+
+        {/* Order Tracking ID Strip */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(12, 61, 108, 0.05)',
+            border: '1px solid rgba(12, 61, 108, 0.16)',
+            marginBottom: '18px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-light, #64748b)', textTransform: 'uppercase' }}>
+              Order Tracking ID
+            </div>
+            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--primary-blue, #0c3d6c)', fontFamily: 'monospace' }}>
+              {orderTrackingId}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => handleCopyTracking(orderTrackingId)}
+              className="btn btn-outline btn-sm"
+              style={{ padding: '5px 10px', fontSize: '0.76rem', gap: '5px', display: 'inline-flex', alignItems: 'center' }}
+            >
+              {copiedId ? <CheckCheck size={13} color="#16a34a" /> : <Copy size={13} />}
+              {copiedId ? 'Copied' : 'Copy ID'}
+            </button>
+            <button
+              type="button"
+              onClick={handleGenerateOrderTrackId}
+              className="btn btn-outline btn-sm"
+              style={{ padding: '5px 10px', fontSize: '0.76rem', gap: '5px', display: 'inline-flex', alignItems: 'center' }}
+              title="Generate a fresh Tracking ID"
+            >
+              <Sparkles size={13} /> Regenerate
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate>
+          {/* Step 1: 3 Dispatch Options */}
+          <div style={{ marginBottom: '18px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '0.8rem',
+                fontWeight: '800',
+                color: 'var(--text-dark, #0f172a)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.4px',
+                marginBottom: '10px',
+              }}
+            >
+              1. Select Dispatch Option
+            </label>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: '10px',
+              }}
+              className="np-dispatch-mode-grid"
+            >
+              {DISPATCH_MODES.map((item) => {
+                const Icon = MODE_ICONS[item.key];
+                const isSelected = mode === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setMode(item.key);
+                      setErrorMsg('');
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '12px',
+                      borderRadius: '12px',
+                      border: `2px solid ${isSelected ? item.accent : 'var(--border-light, #e2e8f0)'}`,
+                      backgroundColor: isSelected ? item.bg : 'var(--bg-card, #ffffff)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      transition: 'all 0.16s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '8px',
+                          backgroundColor: isSelected ? item.accent : 'rgba(148, 163, 184, 0.15)',
+                          color: isSelected ? '#ffffff' : 'var(--text-medium, #475569)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon size={17} />
+                      </div>
+                      {isSelected && <CheckCircle2 size={16} color={item.accent} />}
+                    </div>
+                    <div style={{ fontWeight: '800', fontSize: '0.9rem', color: 'var(--text-dark, #0f172a)' }}>
+                      {item.label}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-light, #64748b)', lineHeight: 1.3 }}>
+                      {item.shortDesc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Step 2: 3 Mode-Specific Fields */}
+          <div
+            style={{
+              padding: '16px',
+              borderRadius: '12px',
+              border: `1px solid ${activeModeMeta.border}`,
+              backgroundColor: 'var(--bg-surface, #f8fafc)',
+              marginBottom: '16px',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '0.82rem',
+                fontWeight: '800',
+                color: activeModeMeta.accent,
+                marginBottom: '14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              {React.createElement(MODE_ICONS[mode], { size: 15 })}
+              2. {activeModeMeta.label} Dispatch Details
+            </div>
+
+            {mode === 'in_person' && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                    Person Name <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <User size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                    <input
+                      type="text"
+                      value={personName}
+                      onChange={(e) => setPersonName(e.target.value)}
+                      placeholder="Enter delivery person or receiver name"
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px 10px 36px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.9rem',
+                        backgroundColor: 'var(--bg-card, #ffffff)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="admin-form-grid-2" style={{ gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Contact Number <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <Phone size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={14}
+                        value={contact}
+                        onChange={(e) => setContact(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px 10px 36px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.9rem',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Dispatch Date <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <Calendar size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <input
+                        type="date"
+                        value={dispatchDate}
+                        onChange={(e) => setDispatchDate(e.target.value)}
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px 10px 36px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.9rem',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {mode === 'courier' && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                    Courier Name <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <Package size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                    <input
+                      type="text"
+                      value={courierName}
+                      onChange={(e) => setCourierName(e.target.value)}
+                      placeholder="e.g. Shree Maruti Courier, BlueDart, DTDC"
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px 10px 36px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.9rem',
+                        backgroundColor: 'var(--bg-card, #ffffff)',
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                    {POPULAR_COURIERS.map((cName) => (
+                      <button
+                        key={cName}
+                        type="button"
+                        onClick={() => setCourierName(cName)}
+                        style={{
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          fontSize: '0.72rem',
+                          fontWeight: '600',
+                          border: `1px solid ${courierName === cName ? '#7c3aed' : '#cbd5e1'}`,
+                          backgroundColor: courierName === cName ? 'rgba(124, 58, 237, 0.12)' : 'var(--bg-card, #ffffff)',
+                          color: courierName === cName ? '#6d28d9' : 'var(--text-medium, #475569)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {cName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="admin-form-grid-2" style={{ gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Tracking ID / AWB No <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <input
+                        type="text"
+                        value={courierTrackingId}
+                        onChange={(e) => setCourierTrackingId(e.target.value)}
+                        placeholder="Courier Tracking ID"
+                        required
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.88rem',
+                          fontFamily: 'monospace',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateCourierTrackId}
+                        className="btn btn-outline btn-sm"
+                        style={{ padding: '0 10px', fontSize: '0.74rem', whiteSpace: 'nowrap', gap: '4px', display: 'inline-flex', alignItems: 'center' }}
+                        title="Auto-generate Tracking ID"
+                      >
+                        <Sparkles size={13} /> Auto
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Dispatch Date <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <Calendar size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <input
+                        type="date"
+                        value={dispatchDate}
+                        onChange={(e) => setDispatchDate(e.target.value)}
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px 10px 36px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.9rem',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {mode === 'transport' && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                    Transport Name <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <Truck size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                    <input
+                      type="text"
+                      value={transportName}
+                      onChange={(e) => setTransportName(e.target.value)}
+                      placeholder="e.g. Mahasagar Transport, Patel Travels, VRL"
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px 10px 36px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.9rem',
+                        backgroundColor: 'var(--bg-card, #ffffff)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="admin-form-grid-2" style={{ gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Bilty No / LR No <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <FileText size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <input
+                        type="text"
+                        value={biltyNo}
+                        onChange={(e) => setBiltyNo(e.target.value)}
+                        placeholder="Enter Bilty / LR Number"
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px 10px 36px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.9rem',
+                          fontFamily: 'monospace',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '5px', color: 'var(--text-dark, #1e293b)' }}>
+                      Dispatch Date <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <Calendar size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <input
+                        type="date"
+                        value={dispatchDate}
+                        onChange={(e) => setDispatchDate(e.target.value)}
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px 10px 36px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.9rem',
+                          backgroundColor: 'var(--bg-card, #ffffff)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#b91c1c',
+                fontSize: '0.84rem',
+                fontWeight: '600',
+                marginBottom: '14px',
+              }}
+            >
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {/* Footer Buttons */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="btn btn-outline btn-sm"
+              style={{ padding: '9px 16px', fontSize: '0.86rem' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="btn btn-primary btn-sm"
+              style={{
+                padding: '9px 20px',
+                fontSize: '0.88rem',
+                fontWeight: '700',
+                gap: '6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+              }}
+            >
+              <Truck size={15} />
+              {isSubmitting
+                ? 'Saving Dispatch...'
+                : order.orderStatus === 'Dispatched'
+                ? 'Update Dispatch Details'
+                : 'Confirm & Mark Dispatched'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

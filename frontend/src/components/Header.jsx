@@ -241,7 +241,8 @@ function Header({
               <img 
                 src={brandLogo} 
                 alt="Niyansh Pharma" 
-                style={{ height: '52px', width: 'auto', display: 'block', objectFit: 'contain' }} 
+                className="header-brand-logo"
+                style={{ height: '66px', width: 'auto', maxWidth: '240px', display: 'block', objectFit: 'contain' }} 
               />
             </Link>
             <div className="admin-header-licenses" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', color: 'var(--text-medium)' }}>
@@ -489,7 +490,8 @@ function Header({
                 <img 
                   src={brandLogo} 
                   alt="Niyansh Pharma" 
-                  style={{ height: '48px', width: 'auto', display: 'block', objectFit: 'contain' }} 
+                  className="header-brand-logo"
+                  style={{ height: '54px', width: 'auto', maxWidth: '190px', display: 'block', objectFit: 'contain' }} 
                 />
               </Link>
 
@@ -552,7 +554,8 @@ function Header({
                 <img 
                   src={brandLogo} 
                   alt="Niyansh Pharma" 
-                  style={{ height: '54px', width: 'auto', display: 'block', objectFit: 'contain' }} 
+                  className="header-brand-logo"
+                  style={{ height: '68px', width: 'auto', maxWidth: '240px', display: 'block', objectFit: 'contain' }} 
                 />
               </Link>
             </div>
@@ -1213,7 +1216,6 @@ function Header({
               src={brandLogo} 
               alt="Niyansh Pharma Wholesale Distribution Logo" 
               className="header-brand-logo"
-              style={{ height: '58px', width: 'auto', display: 'block', objectFit: 'contain' }} 
             />
           </Link>
 
@@ -1555,7 +1557,7 @@ function Header({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-light)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img src={brandLogo} alt="Niyansh Pharma" style={{ height: '48px', width: 'auto', borderRadius: '4px', objectFit: 'contain' }} />
+                <img src={brandLogo} alt="Niyansh Pharma" className="header-brand-logo" style={{ height: '58px', width: 'auto', maxWidth: '190px', borderRadius: '4px', objectFit: 'contain' }} />
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontWeight: '800', color: 'var(--text-dark)', fontSize: '1.02rem', lineHeight: '1.2' }}>Niyansh Pharma</span>
                   <span style={{ fontSize: '0.74rem', color: 'var(--secondary-green)', fontWeight: '700' }}>Care • Quality • Trust</span>

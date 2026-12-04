@@ -12,6 +12,141 @@ const escapeRegex = (str) => {
   return str.toString().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
+// Helper to generate unique Niyansh Tracking ID (e.g., NP-TRK-849201-4732)
+const generateTrackingIdCandidate = () => {
+  const ts = Date.now().toString().slice(-6);
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `NP-TRK-${ts}-${rand}`;
+};
+
+const ensureUniqueTrackingId = async () => {
+  for (let i = 0; i < 6; i++) {
+    const candidate = generateTrackingIdCandidate();
+    const exists = await Order.exists({
+      $or: [{ trackingId: candidate }, { 'dispatchDetails.trackingId': candidate }],
+    });
+    if (!exists) return candidate;
+  }
+  return `NP-TRK-${Date.now().toString().slice(-8)}-${Math.floor(100 + Math.random() * 900)}`;
+};
+
+// Helper to validate and normalize 3-mode dispatch payload (In Person / Courier / Transport)
+const normalizeAndValidateDispatchDetails = async (rawDetails, existingTrackingId = '', actorName = 'Admin') => {
+  if (!rawDetails || typeof rawDetails !== 'object') {
+    return { error: 'Dispatch details are required.' };
+  }
+
+  const mode = String(rawDetails.mode || '').trim();
+  const validModes = ['in_person', 'courier', 'transport'];
+  if (!validModes.includes(mode)) {
+    return { error: 'Please select a valid dispatch mode: In Person, Courier, or Transport.' };
+  }
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const dispatchDate = String(rawDetails.dispatchDate || todayIso).trim();
+  if (!dispatchDate) {
+    return { error: 'Dispatch date is required.' };
+  }
+
+  const base = {
+    mode,
+    personName: '',
+    contact: '',
+    courierName: '',
+    trackingId: '',
+    transportName: '',
+    biltyNo: '',
+    dispatchDate,
+    dispatchedAt: new Date(),
+    dispatchedBy: actorName || 'Admin',
+  };
+
+  if (mode === 'in_person') {
+    const personName = String(rawDetails.personName || '').trim();
+    const rawContact = String(rawDetails.contact || '').trim();
+    const cleanDigits = rawContact.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+
+    if (!personName) {
+      return { error: 'Person Name is required for In Person dispatch.' };
+    }
+    if (cleanDigits.length !== 10) {
+      return { error: 'Please enter a valid 10-digit Contact number for In Person dispatch.' };
+    }
+
+    base.personName = personName;
+    base.contact = cleanDigits;
+    return {
+      dispatchDetails: base,
+      deliveryMethodLabel: `In Person (${personName})`,
+    };
+  }
+
+  if (mode === 'courier') {
+    const courierName = String(rawDetails.courierName || '').trim();
+    let courierTrackingId = String(rawDetails.trackingId || '').trim();
+
+    if (!courierName) {
+      return { error: 'Courier Name is required for Courier dispatch.' };
+    }
+    if (!courierTrackingId) {
+      courierTrackingId = existingTrackingId || (await ensureUniqueTrackingId());
+    }
+
+    base.courierName = courierName;
+    base.trackingId = courierTrackingId;
+    return {
+      dispatchDetails: base,
+      deliveryMethodLabel: `Courier (${courierName})`,
+    };
+  }
+
+  // mode === 'transport'
+  const transportName = String(rawDetails.transportName || '').trim();
+  const biltyNo = String(rawDetails.biltyNo || '').trim();
+
+  if (!transportName) {
+    return { error: 'Transport Name is required for Transport dispatch.' };
+  }
+  if (!biltyNo) {
+    return { error: 'Bilty No is required for Transport dispatch.' };
+  }
+
+  base.transportName = transportName;
+  base.biltyNo = biltyNo;
+  return {
+    dispatchDetails: base,
+    deliveryMethodLabel: `Transport (${transportName})`,
+  };
+};
+
+// Helper to format dispatch details for WhatsApp notifications
+const formatDispatchWhatsAppLines = (order) => {
+  const lines = [];
+  if (order.trackingId) {
+    lines.push(`*Tracking ID:* ${order.trackingId}`);
+  }
+  const dd = order.dispatchDetails;
+  if (dd && dd.mode) {
+    if (dd.mode === 'in_person') {
+      lines.push(`*Dispatch Type:* In Person`);
+      if (dd.personName) lines.push(`*Person Name:* ${dd.personName}`);
+      if (dd.contact) lines.push(`*Contact:* ${dd.contact}`);
+      if (dd.dispatchDate) lines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    } else if (dd.mode === 'courier') {
+      lines.push(`*Dispatch Type:* Courier`);
+      if (dd.courierName) lines.push(`*Courier Name:* ${dd.courierName}`);
+      if (dd.trackingId) lines.push(`*Courier Tracking ID:* ${dd.trackingId}`);
+      if (dd.dispatchDate) lines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    } else if (dd.mode === 'transport') {
+      lines.push(`*Dispatch Type:* Transport`);
+      if (dd.transportName) lines.push(`*Transport Name:* ${dd.transportName}`);
+      if (dd.biltyNo) lines.push(`*Bilty No:* ${dd.biltyNo}`);
+      if (dd.dispatchDate) lines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    }
+  }
+  return lines.length > 0 ? '\n' + lines.join('\n') : '';
+};
+
 // Helper to generate WhatsApp B2B order text payload
 const generateWhatsAppOrderMessage = (order) => {
   const dateStr = new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
@@ -34,6 +169,7 @@ const generateWhatsAppOrderMessage = (order) => {
   const addrParts = [order.deliveryAddress, order.city, order.pincode].filter(Boolean).join(', ');
   const addressLine = addrParts ? `\n*Delivery Address:* ${addrParts}` : '';
   const dispatchLine = order.deliveryMethod ? `\n*Dispatch Mode:* ${order.deliveryMethod}` : '';
+  const trackingAndDispatchLines = formatDispatchWhatsAppLines(order);
   const payModeLine = order.paymentMethod ? `\n*Payment Mode:* ${order.paymentMethod}${order.paymentRef ? ` (Ref: ${order.paymentRef})` : ''}` : '';
   const notesLine = order.orderNotes ? `\n*Notes:* ${order.orderNotes}` : '';
   const discountLine =
@@ -45,7 +181,7 @@ const generateWhatsAppOrderMessage = (order) => {
 ━━━━━━━━━━━━━━━━━━━━
 *Order ID:* ${order.orderNumber}
 *Store Name:* ${order.shopName}
-*Retailer Mobile:* ${order.retailerMobile}${gstinLine}${dlLine}${addressLine}${dispatchLine}
+*Retailer Mobile:* ${order.retailerMobile}${gstinLine}${dlLine}${addressLine}${dispatchLine}${trackingAndDispatchLines}
 *Order Date:* ${dateStr}
 
 *ORDERED ITEMS:*
@@ -183,8 +319,13 @@ router.post('/', optionalProtect, async (req, res) => {
       req.body.orderNumber ||
       `NP-ORD-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
+    const generatedTrackingId =
+      (req.body.trackingId && String(req.body.trackingId).trim()) ||
+      (await ensureUniqueTrackingId());
+
     const order = new Order({
       orderNumber: generatedOrderNumber,
+      trackingId: generatedTrackingId,
       user: req.user ? req.user._id : undefined,
       shopName: shopName.trim(),
       retailerMobile: cleanMobile,
@@ -359,6 +500,12 @@ const executeGetOrders = async (req, res) => {
       const escaped = escapeRegex(search.trim());
       const searchOr = [
         { orderNumber: { $regex: escaped, $options: 'i' } },
+        { trackingId: { $regex: escaped, $options: 'i' } },
+        { 'dispatchDetails.trackingId': { $regex: escaped, $options: 'i' } },
+        { 'dispatchDetails.biltyNo': { $regex: escaped, $options: 'i' } },
+        { 'dispatchDetails.courierName': { $regex: escaped, $options: 'i' } },
+        { 'dispatchDetails.transportName': { $regex: escaped, $options: 'i' } },
+        { 'dispatchDetails.personName': { $regex: escaped, $options: 'i' } },
         { shopName: { $regex: escaped, $options: 'i' } },
         { retailerMobile: { $regex: escaped, $options: 'i' } },
         { 'items.productName': { $regex: escaped, $options: 'i' } },
@@ -433,13 +580,19 @@ router.get('/', optionalProtect, async (req, res) => {
   return res.status(401).json({ success: false, message: 'Please log in to view wholesale orders.' });
 });
 
-// Helper to resolve an Order by MongoDB _id or orderNumber
+// Helper to resolve an Order by MongoDB _id, orderNumber, or trackingId
 const findOrderByIdOrNumber = async (idOrNumber, populateProducts = false) => {
   const key = (idOrNumber || '').toString().trim();
   if (!key) return null;
   const query = mongoose.Types.ObjectId.isValid(key)
     ? Order.findById(key)
-    : Order.findOne({ orderNumber: key });
+    : Order.findOne({
+        $or: [
+          { orderNumber: key },
+          { trackingId: key },
+          { 'dispatchDetails.trackingId': key },
+        ],
+      });
   if (populateProducts) {
     query.populate('items.product', 'name brand company price mrp gstRate packing composition form scheme unitsPerBox minReorderQty imageUrl');
   }
@@ -530,12 +683,52 @@ router.put('/:id/cancel', protect, async (req, res) => {
   }
 });
 
-// @desc    Update order status (Booked, Confirmed, Dispatched, Delivered, Cancelled)
+// @desc    Generate or ensure a unique Tracking ID for an existing order
+// @route   POST /api/orders/:id/generate-tracking
+// @access  Private / Admin with canManageOrders
+router.post('/:id/generate-tracking', protect, adminOnly, checkPermission('canManageOrders'), async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const forceRegenerate = Boolean(req.body?.force);
+    if (!order.trackingId || forceRegenerate) {
+      order.trackingId = await ensureUniqueTrackingId();
+      await order.save();
+
+      logAuditEvent({
+        req,
+        action: 'UPDATE',
+        category: 'ORDER',
+        targetId: String(order._id),
+        targetName: order.orderNumber,
+        details: `Generated Tracking ID ${order.trackingId} for order ${order.orderNumber} (${order.shopName})`,
+      });
+    }
+
+    res.json({
+      success: true,
+      trackingId: order.trackingId,
+      order,
+    });
+  } catch (error) {
+    console.error('Generate tracking ID error:', error);
+    res.status(500).json({ message: 'Server error generating tracking ID', error: error.message });
+  }
+});
+
+// @desc    Update order status (Booked, Confirmed, Dispatched, Delivered, Cancelled) & Dispatch Details
 // @route   PUT /api/orders/:id/status
 // @access  Private / Admin with canManageOrders
 router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders'), async (req, res) => {
   try {
-    const { orderStatus, paymentStatus } = req.body;
+    const { orderStatus, paymentStatus, dispatchDetails } = req.body;
 
     const validStatuses = ['Booked', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'];
     if (orderStatus && !validStatuses.includes(orderStatus)) {
@@ -553,8 +746,27 @@ router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders')
       return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (dispatchDetails) {
+      const actorName = req.user?.name || req.user?.email || 'Admin';
+      const normalized = await normalizeAndValidateDispatchDetails(
+        dispatchDetails,
+        order.trackingId,
+        actorName
+      );
+      if (normalized.error) {
+        return res.status(400).json({ message: normalized.error });
+      }
+      order.dispatchDetails = normalized.dispatchDetails;
+      order.deliveryMethod = normalized.deliveryMethodLabel;
+    }
+
     if (orderStatus) {
       order.orderStatus = orderStatus;
+    }
+
+    // Ensure every dispatched/delivered order always has a Tracking ID
+    if ((order.orderStatus === 'Dispatched' || order.orderStatus === 'Delivered') && !order.trackingId) {
+      order.trackingId = await ensureUniqueTrackingId();
     }
 
     if (paymentStatus) {
@@ -569,13 +781,17 @@ router.put('/:id/status', protect, adminOnly, checkPermission('canManageOrders')
 
     const updatedOrder = await order.save();
 
+    const dispatchSummary = updatedOrder.dispatchDetails?.mode
+      ? ` via ${updatedOrder.dispatchDetails.mode} (${updatedOrder.trackingId || 'no-track'})`
+      : '';
+
     logAuditEvent({
       req,
       action: 'STATUS_CHANGE',
       category: 'ORDER',
       targetId: String(updatedOrder._id),
       targetName: updatedOrder.orderNumber,
-      details: `Updated order status for ${updatedOrder.orderNumber} (${updatedOrder.shopName}) to ${updatedOrder.orderStatus}${paymentStatus ? `, Payment: ${updatedOrder.paymentStatus}` : ''}`
+      details: `Updated order status for ${updatedOrder.orderNumber} (${updatedOrder.shopName}) to ${updatedOrder.orderStatus}${dispatchSummary}${paymentStatus ? `, Payment: ${updatedOrder.paymentStatus}` : ''}`,
     });
 
     res.json({

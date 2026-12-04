@@ -52,7 +52,9 @@ export function buildWholesaleInvoiceHtml({
   totalUnits = 0,
   totalSchemeBonusUnits = 0,
   totalSchemeSavings = 0,
-  paymentStatus = 'Pending'
+  paymentStatus = 'Pending',
+  trackingId = '',
+  dispatchDetails = null
 }) {
   const safeOrderNo = invoiceNumber || `NP-INV-${Date.now().toString().slice(-6)}`;
   const dateObj = invoiceDate ? new Date(invoiceDate) : new Date();
@@ -326,6 +328,10 @@ export function buildWholesaleInvoiceHtml({
       <div class="box">
         <div class="box-title">Dispatch &amp; Payment Terms</div>
         <div><strong>Dispatch Hub:</strong> Niyansh Pharma Logistics Desk, Rajkot</div>
+        ${trackingId ? `<div><strong>Tracking ID:</strong> ${escapeHtml(trackingId)}</div>` : ''}
+        ${dispatchDetails?.mode === 'in_person' ? `<div><strong>Dispatch Mode:</strong> In Person (${escapeHtml(dispatchDetails.personName || 'N/A')} • ${escapeHtml(dispatchDetails.contact || '')} • ${escapeHtml(dispatchDetails.dispatchDate || '')})</div>` : ''}
+        ${dispatchDetails?.mode === 'courier' ? `<div><strong>Dispatch Mode:</strong> Courier (${escapeHtml(dispatchDetails.courierName || 'N/A')} • ID: ${escapeHtml(dispatchDetails.trackingId || trackingId || '')} • ${escapeHtml(dispatchDetails.dispatchDate || '')})</div>` : ''}
+        ${dispatchDetails?.mode === 'transport' ? `<div><strong>Dispatch Mode:</strong> Transport (${escapeHtml(dispatchDetails.transportName || 'N/A')} • Bilty No: ${escapeHtml(dispatchDetails.biltyNo || '')} • ${escapeHtml(dispatchDetails.dispatchDate || '')})</div>` : ''}
         <div><strong>Payment Mode:</strong> Bank NEFT / RTGS / Instant UPI</div>
         <div><strong>UPI ID:</strong> 9909923130@kotak (NIYANSH PHARMA)</div>
         <div><strong>Credit Terms:</strong> Standard 21-Day Trade Credit</div>

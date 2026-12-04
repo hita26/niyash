@@ -19,7 +19,16 @@ import SkeletonLoader from '../components/SkeletonLoader';
 import AdminChemistApprovals from '../components/AdminChemistApprovals';
 import AdminHeroSliderManager from '../components/AdminHeroSliderManager';
 import AdminPaymentVerificationQueue from '../components/AdminPaymentVerificationQueue';
+import AdminDispatchModal from '../components/AdminDispatchModal';
 import { getPaymentStatusMeta, getMethodLabel } from '../utils/paymentStatusBadge';
+import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
+import {
+  generateTrackingId,
+  formatDispatchSummary,
+  getDispatchDisplayFields,
+  getDispatchModeMeta,
+  getDispatchModeLabel,
+} from '../utils/dispatchUtils';
 import ErrorBoundary from '../components/ErrorBoundary';
 import WatermarkedImage, { markUrlAsWatermarked } from '../components/WatermarkedImage';
 import { applyNiyanshWatermark } from '../utils/watermark';
@@ -157,6 +166,13 @@ const FALLBACK_ORDERS = [
     grandTotal: 13052.0,
     paymentStatus: 'Paid',
     orderStatus: 'Delivered',
+    trackingId: 'NP-TRK-882410-1042',
+    dispatchDetails: {
+      mode: 'transport',
+      transportName: 'Mahasagar Transport',
+      biltyNo: 'LR-2026-4412',
+      dispatchDate: '2026-08-22',
+    },
     createdAt: '2026-08-22T14:20:00.000Z'
   },
   {
@@ -199,6 +215,13 @@ const FALLBACK_ORDERS = [
     grandTotal: 7096.32,
     paymentStatus: 'Partially Paid',
     orderStatus: 'Dispatched',
+    trackingId: 'NP-TRK-773412-9015',
+    dispatchDetails: {
+      mode: 'courier',
+      courierName: 'Shree Maruti Courier',
+      trackingId: 'NP-TRK-773412-9015',
+      dispatchDate: '2026-08-23',
+    },
     createdAt: '2026-08-23T10:15:00.000Z'
   },
   {
@@ -1118,6 +1141,7 @@ function Admin() {
   const [webImageResults, setWebImageResults] = useState([]);
 
   const [selectedOrder, setSelectedOrder] = useState(null); // Full breakdown modal
+  const [dispatchModalOrder, setDispatchModalOrder] = useState(null); // 3-option Dispatch modal
   const [selectedLedger, setSelectedLedger] = useState(null); // Statement modal
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false); // Manual payment modal
   const [paymentLedger, setPaymentLedger] = useState(null);
@@ -1155,6 +1179,7 @@ function Admin() {
     isNewsModalOpen || 
     isPaymentModalOpen || 
     selectedOrder || 
+    dispatchModalOrder ||
     selectedLedger ||
     isCustomFieldModalOpen ||
     showSaveConfirm ||
@@ -1591,21 +1616,28 @@ function Admin() {
     if (!isAuthenticated) return;
     const orderTimer = setInterval(async () => {
       try {
-        const res = await fetch('/api/orders', {
-          headers: { 'x-silent-request': 'true' },
+        const res = await fetch('/api/orders?limit=100', {
+          headers: {
+            ...getAuthHeaders(),
+            'x-silent-request': 'true',
+          },
           silent: true
         });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.orders)) {
+          if (Array.isArray(data.orders) && data.orders.length > 0) {
             setOrders(prev => {
-              if (prev.length > 0 && data.orders.length > prev.length) {
-                const diff = data.orders.length - prev.length;
-                playOrderChime();
-                setNewOrderAlert(`🔔 ${diff} New Wholesale Order${diff > 1 ? 's' : ''} Received!`);
-                setTimeout(() => setNewOrderAlert(null), 6000);
+              const prevNonDemo = prev.filter(o => !String(o._id || '').startsWith('ord-'));
+              if (prevNonDemo.length > 0 && data.orders.length > prevNonDemo.length) {
+                const prevIds = new Set(prevNonDemo.map(o => String(o._id)));
+                const newlyAdded = data.orders.filter(o => !prevIds.has(String(o._id)));
+                if (newlyAdded.length > 0) {
+                  playOrderChime();
+                  setNewOrderAlert(`🔔 ${newlyAdded.length} New Wholesale Order${newlyAdded.length > 1 ? 's' : ''} Received!`);
+                  setTimeout(() => setNewOrderAlert(null), 6000);
+                }
               }
-              return data.orders.length > 0 ? data.orders : prev;
+              return data.orders;
             });
           }
         }
@@ -1613,7 +1645,7 @@ function Admin() {
     }, 15000);
 
     return () => clearInterval(orderTimer);
-  }, [isAuthenticated, isSoundEnabled]);
+  }, [isAuthenticated, isSoundEnabled, adminToken]);
 
   const handleTriggerManualSync = async () => {
     setIsManualSyncRunning(true);
@@ -2401,11 +2433,92 @@ function Admin() {
   // B2B ORDERS HANDLERS
   // ==========================================
 
-  const handleUpdateOrderStatus = async (orderId, newOrderStatus, newPaymentStatus) => {
+  const handleGenerateTrackingId = async (order, force = false) => {
+    if (!order) return null;
+    const orderId = order._id;
+    const isDemoOrder = String(orderId || '').startsWith('ord-');
+
+    if (isDemoOrder) {
+      const nextTrackId = (!force && order.trackingId) ? order.trackingId : generateTrackingId();
+      const updated = { ...order, trackingId: nextTrackId };
+      setOrders(prev => prev.map(o => o._id === orderId ? updated : o));
+      if (selectedOrder && selectedOrder._id === orderId) setSelectedOrder(updated);
+      showToast(`Tracking ID generated: ${nextTrackId}`);
+      return updated;
+    }
+
+    try {
+      const res = await fetch(`/api/orders/${orderId}/generate-tracking`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ force }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.order) {
+        showToast(data.message || 'Could not generate Tracking ID', 'error');
+        return null;
+      }
+      setOrders(prev => prev.map(o => o._id === orderId ? data.order : o));
+      if (selectedOrder && selectedOrder._id === orderId) {
+        setSelectedOrder(data.order);
+      }
+      broadcastLiveEvent(SYNC_EVENTS.ORDER_MUTATED, { orderId, order: data.order });
+      showToast(`Tracking ID ready: ${data.order.trackingId}`);
+      return data.order;
+    } catch (err) {
+      showToast('Network error generating Tracking ID: ' + err.message, 'error');
+      return null;
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId, newOrderStatus, newPaymentStatus, dispatchDetails = null) => {
+    // Intercept Dispatched status change without details -> open 3-option Dispatch Modal
+    if (newOrderStatus === 'Dispatched' && !dispatchDetails) {
+      const target =
+        orders.find(o => o._id === orderId) ||
+        (selectedOrder && selectedOrder._id === orderId ? selectedOrder : null);
+      if (target) {
+        setDispatchModalOrder(target);
+        return false;
+      }
+    }
+
+    const isDemoOrder = String(orderId || '').startsWith('ord-');
+    if (isDemoOrder) {
+      let updatedDemo = null;
+      setOrders(prev => prev.map(o => {
+        if (o._id === orderId) {
+          const ensuredTrackingId =
+            (newOrderStatus === 'Dispatched' || newOrderStatus === 'Delivered') && !o.trackingId
+              ? generateTrackingId()
+              : o.trackingId;
+          updatedDemo = {
+            ...o,
+            ...(newOrderStatus ? { orderStatus: newOrderStatus } : {}),
+            ...(newPaymentStatus ? { paymentStatus: newPaymentStatus } : {}),
+            ...(dispatchDetails ? { dispatchDetails } : {}),
+            ...(ensuredTrackingId ? { trackingId: ensuredTrackingId } : {}),
+          };
+          return updatedDemo;
+        }
+        return o;
+      }));
+      if (selectedOrder && selectedOrder._id === orderId && updatedDemo) {
+        setSelectedOrder(updatedDemo);
+      }
+      showToast(
+        dispatchDetails
+          ? `Demo order marked Dispatched (${getDispatchModeLabel(dispatchDetails.mode)})!`
+          : `Demo order status updated!`
+      );
+      return true;
+    }
+
     try {
       const payload = {};
       if (newOrderStatus) payload.orderStatus = newOrderStatus;
       if (newPaymentStatus) payload.paymentStatus = newPaymentStatus;
+      if (dispatchDetails) payload.dispatchDetails = dispatchDetails;
 
       const res = await fetch(`/api/orders/${orderId}/status`, {
         method: 'PUT',
@@ -2413,50 +2526,37 @@ function Admin() {
         body: JSON.stringify(payload)
       });
 
+      const data = await res.json().catch(() => ({}));
 
-      if (res.ok) {
-        const data = await res.json();
+      if (res.ok && data?.order) {
         setOrders(prev => prev.map(o => o._id === orderId ? data.order : o));
         if (selectedOrder && selectedOrder._id === orderId) {
           setSelectedOrder(data.order);
         }
-        showToast(`Order #${data.order.orderNumber} status updated to ${newOrderStatus || newPaymentStatus}!`);
-      } else {
-        // Fallback local state update
-        setOrders(prev => prev.map(o => {
-          if (o._id === orderId) {
-            return {
-              ...o,
-              ...(newOrderStatus ? { orderStatus: newOrderStatus } : {}),
-              ...(newPaymentStatus ? { paymentStatus: newPaymentStatus } : {})
-            };
-          }
-          return o;
-        }));
-        if (selectedOrder && selectedOrder._id === orderId) {
-          setSelectedOrder(prev => ({
-            ...prev,
-            ...(newOrderStatus ? { orderStatus: newOrderStatus } : {}),
-            ...(newPaymentStatus ? { paymentStatus: newPaymentStatus } : {})
-          }));
+        broadcastLiveEvent(SYNC_EVENTS.ORDER_MUTATED, { orderId, order: data.order });
+        if (dispatchDetails) {
+          const modeLabel = getDispatchModeLabel(dispatchDetails.mode);
+          showToast(
+            `Order #${data.order.orderNumber} dispatched via ${modeLabel}! Track ID: ${data.order.trackingId || 'Generated'}`
+          );
+        } else {
+          showToast(`Order #${data.order.orderNumber} status updated to ${newOrderStatus || newPaymentStatus}!`);
         }
-        showToast(`Order status updated locally!`);
+        return true;
+      } else {
+        showToast(data.message || `Failed to update order status (${res.status})`, 'error');
+        return false;
       }
     } catch (err) {
       console.error('Error updating order status:', err);
-      // Local fallback
-      setOrders(prev => prev.map(o => {
-        if (o._id === orderId) {
-          return {
-            ...o,
-            ...(newOrderStatus ? { orderStatus: newOrderStatus } : {}),
-            ...(newPaymentStatus ? { paymentStatus: newPaymentStatus } : {})
-          };
-        }
-        return o;
-      }));
-      showToast(`Order status updated!`);
+      showToast('Network error while updating order status. Please retry.', 'error');
+      return false;
     }
+  };
+
+  const handleConfirmDispatch = async (order, dispatchDetails) => {
+    if (!order?._id) return false;
+    return await handleUpdateOrderStatus(order._id, 'Dispatched', null, dispatchDetails);
   };
 
   const getWhatsAppDispatchUrl = (order) => {
@@ -2465,13 +2565,36 @@ function Admin() {
       `${idx + 1}. *${item.productName}* (${item.company || 'DAXIA'})\n   Qty: ${item.boxes} Box (${item.totalUnits || item.boxes * 10} Units) | Total: ₹${(item.itemTotal || 0).toFixed(2)}`
     ).join('\n');
 
+    const dd = order.dispatchDetails || {};
+    const dispatchLines = [];
+    if (order.trackingId) {
+      dispatchLines.push(`*Tracking ID:* ${order.trackingId}`);
+    }
+    if (dd.mode === 'in_person') {
+      dispatchLines.push(`*Dispatch Mode:* In Person`);
+      if (dd.personName) dispatchLines.push(`*Person Name:* ${dd.personName}`);
+      if (dd.contact) dispatchLines.push(`*Contact:* ${dd.contact}`);
+      if (dd.dispatchDate) dispatchLines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    } else if (dd.mode === 'courier') {
+      dispatchLines.push(`*Dispatch Mode:* Courier`);
+      if (dd.courierName) dispatchLines.push(`*Courier Name:* ${dd.courierName}`);
+      if (dd.trackingId) dispatchLines.push(`*Courier Tracking ID:* ${dd.trackingId}`);
+      if (dd.dispatchDate) dispatchLines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    } else if (dd.mode === 'transport') {
+      dispatchLines.push(`*Dispatch Mode:* Transport`);
+      if (dd.transportName) dispatchLines.push(`*Transport Name:* ${dd.transportName}`);
+      if (dd.biltyNo) dispatchLines.push(`*Bilty No:* ${dd.biltyNo}`);
+      if (dd.dispatchDate) dispatchLines.push(`*Dispatch Date:* ${dd.dispatchDate}`);
+    }
+    const dispatchBlock = dispatchLines.length > 0 ? `\n${dispatchLines.join('\n')}` : '';
+
     const msg = `*NIYANSH PHARMA - B2B ORDER UPDATE*
 ━━━━━━━━━━━━━━━━━━━━
 *Order Number:* ${order.orderNumber}
 *Store Name:* ${order.shopName}
 *Date:* ${dateStr}
 *Status:* ${order.orderStatus || 'Confirmed'}
-*Payment:* ${order.paymentStatus || 'Pending'}
+*Payment:* ${order.paymentStatus || 'Pending'}${dispatchBlock}
 
 *ORDER ITEMS:*
 ${itemsText}
@@ -2479,7 +2602,7 @@ ${itemsText}
 ━━━━━━━━━━━━━━━━━━━━
 *Grand Total:* ₹${(order.grandTotal || 0).toFixed(2)}
 ━━━━━━━━━━━━━━━━━━━━
-Your order is being processed for expedited dispatch.
+${order.orderStatus === 'Dispatched' ? 'Your wholesale consignment has been dispatched.' : 'Your order is being processed for expedited dispatch.'}
 _For assistance: +91 9316566894_`;
 
     const cleanPhone = (order.retailerMobile || '9316566894').replace(/\D/g, '').replace(/^91/, '');
@@ -2504,6 +2627,7 @@ _For assistance: +91 9316566894_`;
 
     const headers = [
       'Invoice / Order Number',
+      'Tracking ID',
       'Invoice Date',
       'Shop Name',
       'Retailer Mobile',
@@ -2515,6 +2639,9 @@ _For assistance: +91 9316566894_`;
       'Grand Total (INR)',
       'Payment Status',
       'Order Status',
+      'Dispatch Mode',
+      'Dispatch Details',
+      'Dispatch Date',
       'Items Summary'
     ];
 
@@ -2538,8 +2665,13 @@ _For assistance: +91 9316566894_`;
       sumGst += (ord.gstAmount || 0);
       sumGrand += (ord.grandTotal || 0);
 
+      const dispatchModeLabel = getDispatchModeLabel(ord.dispatchDetails?.mode) || (ord.deliveryMethod || '');
+      const dispatchSummary = formatDispatchSummary(ord).replace(/"/g, '""');
+      const dispatchDateStr = ord.dispatchDetails?.dispatchDate || '';
+
       return [
-        `"${ord.orderNumber}"`,
+        `"${ord.orderNumber || ''}"`,
+        `"${ord.trackingId || ''}"`,
         `"${ordDate}"`,
         `"${(ord.shopName || '').replace(/"/g, '""')}"`,
         `"${ord.retailerMobile || ''}"`,
@@ -2551,6 +2683,9 @@ _For assistance: +91 9316566894_`;
         (ord.grandTotal || 0).toFixed(2),
         `"${ord.paymentStatus || 'Pending'}"`,
         `"${ord.orderStatus || 'Booked'}"`,
+        `"${dispatchModeLabel.replace(/"/g, '""')}"`,
+        `"${dispatchSummary}"`,
+        `"${dispatchDateStr}"`,
         `"${itemsSummary}"`
       ].join(',');
     });
@@ -2560,6 +2695,7 @@ _For assistance: +91 9316566894_`;
       '',
       [
         '"SUMMARY"',
+        '""',
         `"Date: ${todayFormatted}"`,
         `"Total Orders: ${filteredOrders.length}"`,
         '""',
@@ -2569,6 +2705,9 @@ _For assistance: +91 9316566894_`;
         sumGst.toFixed(2),
         '""',
         sumGrand.toFixed(2),
+        '""',
+        '""',
+        '""',
         '""',
         '""',
         '""'
@@ -5269,16 +5408,24 @@ _Helpline: +91 9316566894_`;
   const totalProductPages = Math.max(1, Math.ceil(filteredProducts.length / productPerPage));
 
   const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
     return orders.filter(ord => {
-      const matchesSearch = 
-        !orderSearch ||
-        ord.orderNumber.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        ord.shopName.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        ord.retailerMobile.includes(orderSearch) ||
-        (ord.gstin && ord.gstin.toLowerCase().includes(orderSearch.toLowerCase()));
+      const dd = ord.dispatchDetails || {};
+      const matchesSearch =
+        !q ||
+        (ord.orderNumber || '').toLowerCase().includes(q) ||
+        (ord.trackingId || '').toLowerCase().includes(q) ||
+        (dd.trackingId || '').toLowerCase().includes(q) ||
+        (dd.biltyNo || '').toLowerCase().includes(q) ||
+        (dd.courierName || '').toLowerCase().includes(q) ||
+        (dd.transportName || '').toLowerCase().includes(q) ||
+        (dd.personName || '').toLowerCase().includes(q) ||
+        (ord.shopName || '').toLowerCase().includes(q) ||
+        (ord.retailerMobile || '').includes(orderSearch.trim()) ||
+        (ord.gstin && ord.gstin.toLowerCase().includes(q));
 
-      const matchesStatus = orderStatusFilter === 'All' || ord.orderStatus === orderStatusFilter;
-      const matchesPayment = paymentStatusFilter === 'All' || ord.paymentStatus === paymentStatusFilter;
+      const matchesStatus = orderStatusFilter === 'All' || (ord.orderStatus || 'Booked') === orderStatusFilter;
+      const matchesPayment = paymentStatusFilter === 'All' || (ord.paymentStatus || 'Pending') === paymentStatusFilter;
 
       return matchesSearch && matchesStatus && matchesPayment;
     });
@@ -6105,10 +6252,10 @@ _Helpline: +91 9316566894_`;
                       {/* Pipeline Bar Stages */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                         {[
-                          { label: 'Booked by Chemist', key: 'booked', count: orders.filter(o => (o.status || '').toLowerCase() === 'booked').length, color: '#38bdf8' },
-                          { label: 'Confirmed & Invoiced', key: 'confirmed', count: orders.filter(o => (o.status || '').toLowerCase() === 'confirmed').length, color: '#0284c7' },
-                          { label: 'Dispatched / In Transit', key: 'dispatched', count: orders.filter(o => (o.status || '').toLowerCase() === 'dispatched').length, color: '#f59e0b' },
-                          { label: 'Delivered & Received', key: 'delivered', count: orders.filter(o => (o.status || '').toLowerCase() === 'delivered').length, color: '#10b981' }
+                          { label: 'Booked by Chemist', key: 'booked', count: orders.filter(o => (o.orderStatus || o.status || 'Booked').toLowerCase() === 'booked').length, color: '#38bdf8' },
+                          { label: 'Confirmed & Invoiced', key: 'confirmed', count: orders.filter(o => (o.orderStatus || o.status || '').toLowerCase() === 'confirmed').length, color: '#0284c7' },
+                          { label: 'Dispatched / In Transit', key: 'dispatched', count: orders.filter(o => (o.orderStatus || o.status || '').toLowerCase() === 'dispatched').length, color: '#f59e0b' },
+                          { label: 'Delivered & Received', key: 'delivered', count: orders.filter(o => (o.orderStatus || o.status || '').toLowerCase() === 'delivered').length, color: '#10b981' }
                         ].map(stage => {
                           const total = Math.max(orders.length, 1);
                           const pct = orders.length > 0 ? Math.round((stage.count / total) * 100) : 0;
@@ -6233,16 +6380,22 @@ _Helpline: +91 9316566894_`;
                               </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span style={{ 
-                                  fontSize: '0.72rem', 
-                                  fontWeight: '800', 
-                                  padding: '3px 8px', 
-                                  borderRadius: '8px',
-                                  backgroundColor: (ord.status || '').toLowerCase() === 'delivered' ? '#dcfce7' : (ord.status || '').toLowerCase() === 'dispatched' ? '#fef3c7' : '#e0f2fe',
-                                  color: (ord.status || '').toLowerCase() === 'delivered' ? '#15803d' : (ord.status || '').toLowerCase() === 'dispatched' ? '#b45309' : '#0369a1'
-                                }}>
-                                  {ord.status || 'Booked'}
-                                </span>
+                                {(() => {
+                                  const ordSt = ord.orderStatus || ord.status || 'Booked';
+                                  const lowerSt = ordSt.toLowerCase();
+                                  return (
+                                    <span style={{ 
+                                      fontSize: '0.72rem', 
+                                      fontWeight: '800', 
+                                      padding: '3px 8px', 
+                                      borderRadius: '8px',
+                                      backgroundColor: lowerSt === 'delivered' ? '#dcfce7' : lowerSt === 'dispatched' ? '#fef3c7' : lowerSt === 'cancelled' ? '#fee2e2' : '#e0f2fe',
+                                      color: lowerSt === 'delivered' ? '#15803d' : lowerSt === 'dispatched' ? '#b45309' : lowerSt === 'cancelled' ? '#b91c1c' : '#0369a1'
+                                    }}>
+                                      {ordSt}
+                                    </span>
+                                  );
+                                })()}
                                 <ChevronRight size={15} style={{ opacity: 0.4 }} />
                               </div>
                             </div>
@@ -6549,7 +6702,7 @@ _Helpline: +91 9316566894_`;
                         <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-light)' }} />
                         <input 
                           type="text"
-                          placeholder="Search by Order #, Store Name, Phone, GSTIN..."
+                          placeholder="Search by Order #, Tracking ID, Bilty #, Store, Phone..."
                           value={orderSearch}
                           onChange={(e) => setOrderSearch(e.target.value)}
                           style={{ width: '100%', padding: '10px 14px 10px 38px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
@@ -6621,6 +6774,54 @@ _Helpline: +91 9316566894_`;
                                 <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
                                   <div style={{ fontWeight: '700', color: 'var(--primary-blue)' }}>{ord.orderNumber}</div>
                                   <div style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>{formatDate(ord.createdAt)}</div>
+                                  {ord.trackingId ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(ord.trackingId).catch(() => {});
+                                        showToast(`Copied Tracking ID: ${ord.trackingId}`);
+                                      }}
+                                      title="Click to copy Tracking ID"
+                                      style={{
+                                        marginTop: '4px',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        border: '1px solid rgba(12, 61, 108, 0.2)',
+                                        backgroundColor: 'rgba(12, 61, 108, 0.06)',
+                                        color: 'var(--primary-blue)',
+                                        fontSize: '0.69rem',
+                                        fontWeight: '700',
+                                        fontFamily: 'monospace',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {ord.trackingId} <Copy size={10} />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleGenerateTrackingId(ord)}
+                                      style={{
+                                        marginTop: '4px',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        border: '1px dashed #2563eb',
+                                        backgroundColor: 'rgba(37, 99, 235, 0.06)',
+                                        color: '#1d4ed8',
+                                        fontSize: '0.68rem',
+                                        fontWeight: '700',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      <Sparkles size={10} /> Gen Track ID
+                                    </button>
+                                  )}
                                 </td>
                                 <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
                                   <div style={{ fontWeight: '600' }}>{ord.shopName}</div>
@@ -6644,8 +6845,8 @@ _Helpline: +91 9316566894_`;
                                     onChange={(e) => handleUpdateOrderStatus(ord._id, e.target.value, null)}
                                     style={{
                                       padding: '4px 8px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700',
-                                      backgroundColor: ord.orderStatus === 'Delivered' ? 'rgba(34, 197, 94, 0.1)' : ord.orderStatus === 'Dispatched' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(245, 158, 11, 0.1)',
-                                      color: ord.orderStatus === 'Delivered' ? '#16a34a' : ord.orderStatus === 'Dispatched' ? '#2563eb' : '#d97706',
+                                      backgroundColor: ord.orderStatus === 'Delivered' ? 'rgba(34, 197, 94, 0.1)' : ord.orderStatus === 'Dispatched' ? 'rgba(59, 130, 246, 0.1)' : ord.orderStatus === 'Cancelled' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(245, 158, 11, 0.1)',
+                                      color: ord.orderStatus === 'Delivered' ? '#16a34a' : ord.orderStatus === 'Dispatched' ? '#2563eb' : ord.orderStatus === 'Cancelled' ? '#dc2626' : '#d97706',
                                       border: '1px solid #cbd5e1'
                                     }}
                                   >
@@ -6655,6 +6856,11 @@ _Helpline: +91 9316566894_`;
                                     <option value="Delivered">Delivered</option>
                                     <option value="Cancelled">Cancelled</option>
                                   </select>
+                                  {ord.dispatchDetails?.mode && (
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-medium)', marginTop: '4px', maxWidth: '175px', lineHeight: 1.3 }}>
+                                      {formatDispatchSummary(ord)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
                                   <select 
@@ -6678,6 +6884,25 @@ _Helpline: +91 9316566894_`;
                                 </td>
                                 <td style={{ padding: '12px 14px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                                     <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                                    {ord.orderStatus !== 'Cancelled' && (
+                                      <button
+                                        onClick={() => setDispatchModalOrder(ord)}
+                                        className="btn btn-outline btn-sm"
+                                        style={{
+                                          padding: '4px 8px',
+                                          fontSize: '0.75rem',
+                                          gap: '4px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          borderColor: ord.dispatchDetails?.mode ? '#2563eb' : '#ea580c',
+                                          color: ord.dispatchDetails?.mode ? '#2563eb' : '#ea580c',
+                                        }}
+                                        title={ord.dispatchDetails?.mode ? 'Edit Dispatch Details' : 'Dispatch Order (In Person / Courier / Transport)'}
+                                      >
+                                        <Truck size={13} /> {ord.dispatchDetails?.mode ? 'Edit Dispatch' : 'Dispatch'}
+                                      </button>
+                                    )}
                                     <button 
                                       onClick={() => setSelectedOrder(ord)} 
                                       className="btn btn-outline btn-sm"
@@ -6740,6 +6965,53 @@ _Helpline: +91 9316566894_`;
                                 <div style={{ fontSize: '0.74rem', color: 'var(--text-light)', marginTop: '2px' }}>
                                   {formatDate(ord.createdAt)}
                                 </div>
+                                {ord.trackingId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(ord.trackingId).catch(() => {});
+                                      showToast(`Copied Tracking ID: ${ord.trackingId}`);
+                                    }}
+                                    style={{
+                                      marginTop: '4px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      border: '1px solid rgba(12, 61, 108, 0.2)',
+                                      backgroundColor: 'rgba(12, 61, 108, 0.06)',
+                                      color: 'var(--primary-blue)',
+                                      fontSize: '0.68rem',
+                                      fontWeight: '700',
+                                      fontFamily: 'monospace',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {ord.trackingId} <Copy size={10} />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleGenerateTrackingId(ord)}
+                                    style={{
+                                      marginTop: '4px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      border: '1px dashed #2563eb',
+                                      backgroundColor: 'rgba(37, 99, 235, 0.06)',
+                                      color: '#1d4ed8',
+                                      fontSize: '0.68rem',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <Sparkles size={10} /> Gen Track ID
+                                  </button>
+                                )}
                               </div>
                               <div style={{ display: 'flex', gap: '6px' }}>
                                 <select 
@@ -6782,8 +7054,52 @@ _Helpline: +91 9316566894_`;
                               </div>
                             </div>
 
+                            {/* Dispatch Summary Pill on Mobile Card */}
+                            {ord.dispatchDetails?.mode && (
+                              <div style={{
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                backgroundColor: 'rgba(37, 99, 235, 0.06)',
+                                border: '1px solid rgba(37, 99, 235, 0.2)',
+                                fontSize: '0.76rem',
+                                color: 'var(--text-dark)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                              }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: '600' }}>
+                                  <Truck size={13} color="#2563eb" /> {formatDispatchSummary(ord)}
+                                </span>
+                                {ord.dispatchDetails.dispatchDate && (
+                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-light)', whiteSpace: 'nowrap' }}>
+                                    {ord.dispatchDetails.dispatchDate}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
                             {/* 1-Tap Quick Action Buttons */}
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-light)' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: ord.orderStatus !== 'Cancelled' ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-light)' }}>
+                              {ord.orderStatus !== 'Cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDispatchModalOrder(ord)}
+                                  className="btn btn-outline btn-sm"
+                                  style={{
+                                    padding: '6px 6px',
+                                    fontSize: '0.74rem',
+                                    gap: '4px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    borderColor: ord.dispatchDetails?.mode ? '#2563eb' : '#ea580c',
+                                    color: ord.dispatchDetails?.mode ? '#2563eb' : '#ea580c',
+                                  }}
+                                >
+                                  <Truck size={13} /> {ord.dispatchDetails?.mode ? 'Edit' : 'Dispatch'}
+                                </button>
+                              )}
                               <a
                                 href={`tel:${ord.retailerMobile}`}
                                 className="btn btn-outline btn-sm"
@@ -11780,6 +12096,103 @@ _Helpline: +91 9316566894_`;
               </div>
             </div>
 
+            {/* Tracking ID & 3-Mode Dispatch Information */}
+            <div style={{
+              backgroundColor: 'rgba(12, 61, 108, 0.04)',
+              border: '1px solid rgba(12, 61, 108, 0.16)',
+              borderRadius: '10px',
+              padding: '14px 16px',
+              marginBottom: '20px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: '800', color: 'var(--primary-blue)', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Truck size={15} /> Tracking ID:
+                  </span>
+                  {selectedOrder.trackingId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(selectedOrder.trackingId).catch(() => {});
+                        showToast(`Copied Tracking ID: ${selectedOrder.trackingId}`);
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(12, 61, 108, 0.25)',
+                        backgroundColor: '#ffffff',
+                        color: 'var(--primary-blue)',
+                        fontSize: '0.82rem',
+                        fontWeight: '800',
+                        fontFamily: 'monospace',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {selectedOrder.trackingId} <Copy size={12} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateTrackingId(selectedOrder)}
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 10px', fontSize: '0.76rem', gap: '5px', display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <Sparkles size={13} /> Generate Tracking ID
+                    </button>
+                  )}
+                </div>
+
+                {selectedOrder.orderStatus !== 'Cancelled' && (
+                  <button
+                    type="button"
+                    onClick={() => setDispatchModalOrder(selectedOrder)}
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '5px 12px', fontSize: '0.78rem', gap: '5px', display: 'inline-flex', alignItems: 'center' }}
+                  >
+                    <Truck size={13} /> {selectedOrder.dispatchDetails?.mode ? 'Edit Dispatch Details' : 'Dispatch Order'}
+                  </button>
+                )}
+              </div>
+
+              {selectedOrder.dispatchDetails?.mode && (
+                <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed rgba(12, 61, 108, 0.2)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    {(() => {
+                      const meta = getDispatchModeMeta(selectedOrder.dispatchDetails.mode);
+                      return (
+                        <span style={{
+                          padding: '2px 9px',
+                          borderRadius: '999px',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          backgroundColor: meta?.bg || '#eff6ff',
+                          color: meta?.accent || '#0c3d6c',
+                          border: `1px solid ${meta?.border || '#bfdbfe'}`,
+                        }}>
+                          Mode: {getDispatchModeLabel(selectedOrder.dispatchDetails.mode)}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
+                    {getDispatchDisplayFields(selectedOrder.dispatchDetails).map((field) => (
+                      <div key={field.label} style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                          {field.label}
+                        </div>
+                        <div style={{ fontSize: '0.86rem', fontWeight: '700', color: '#0f172a', marginTop: '2px', fontFamily: field.type === 'code' ? 'monospace' : 'inherit' }}>
+                          {field.value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Itemized Table */}
             <div style={{ marginBottom: '20px' }}>
               <h4 style={{ fontSize: '0.95rem', marginBottom: '10px', color: 'var(--text-dark)' }}>Ordered Products Breakdown</h4>
@@ -11843,6 +12256,29 @@ _Helpline: +91 9316566894_`;
               </div>
 
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => openWholesaleInvoiceWindow({
+                    invoiceNumber: selectedOrder.orderNumber,
+                    invoiceDate: selectedOrder.createdAt || new Date().toISOString(),
+                    shopName: selectedOrder.shopName,
+                    retailerMobile: selectedOrder.retailerMobile,
+                    retailerEmail: selectedOrder.retailerEmail || '',
+                    gstin: selectedOrder.gstin || '',
+                    drugLicense: selectedOrder.drugLicense || '',
+                    items: selectedOrder.items || [],
+                    taxableSubtotal: selectedOrder.subTotal || 0,
+                    totalGstAmount: selectedOrder.gstAmount || 0,
+                    grandTotal: selectedOrder.grandTotal || 0,
+                    paymentStatus: selectedOrder.paymentStatus || 'Pending',
+                    trackingId: selectedOrder.trackingId || '',
+                    dispatchDetails: selectedOrder.dispatchDetails || null,
+                  })}
+                  className="btn btn-outline btn-sm"
+                  style={{ gap: '6px' }}
+                  title="Print / Download GST Tax Invoice"
+                >
+                  <Printer size={14} /> Print GST Invoice
+                </button>
                 <button
                   onClick={() => handleExportSingleOrderInvoiceCSV(selectedOrder)}
                   className="btn btn-outline btn-sm"
@@ -16221,6 +16657,20 @@ _Helpline: +91 9316566894_`;
             </div>
           </div>
         </div>,
+        document.body
+      )}
+
+      {/* ==========================================
+          MODAL: 3-OPTION DISPATCH MODAL
+          ========================================== */}
+      {dispatchModalOrder && typeof document !== 'undefined' && createPortal(
+        <AdminDispatchModal
+          order={dispatchModalOrder}
+          isOpen={Boolean(dispatchModalOrder)}
+          onClose={() => setDispatchModalOrder(null)}
+          onSubmitDispatch={handleConfirmDispatch}
+          onGenerateTrackingId={handleGenerateTrackingId}
+        />,
         document.body
       )}
 

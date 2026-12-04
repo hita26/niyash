@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -14,11 +14,19 @@ import {
   XCircle,
   ShoppingBag,
   ShieldCheck,
-  Gift
+  Gift,
+  Copy,
+  CheckCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
+import { useLiveSync, SYNC_EVENTS } from '../utils/liveSync';
+import {
+  getDispatchDisplayFields,
+  getDispatchModeLabel,
+  getDispatchModeMeta
+} from '../utils/dispatchUtils';
 import SkeletonLoader from '../components/SkeletonLoader';
 
 const ORDER_STEPS = ['Booked', 'Confirmed', 'Dispatched', 'Delivered'];
@@ -35,40 +43,47 @@ export default function OrderConfirmation() {
   const [error, setError] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [copiedTrackId, setCopiedTrackId] = useState(false);
+
+  const fetchLatestOrder = useCallback(async (isSilent = false) => {
+    if (!orderNumber) return;
+    if (!isSilent && !order) setLoading(true);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}`, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(isSilent ? { 'x-silent-request': 'true' } : {})
+        }
+      });
+      const data = res.ok ? await res.json() : null;
+      if (data?.success && data?.order) {
+        setOrder(data.order);
+        if (data.whatsappUrl) setWhatsappUrl(data.whatsappUrl);
+        setError('');
+      } else if (!isSilent && !order) {
+        setError('Order record could not be loaded.');
+      }
+    } catch (_) {
+      if (!isSilent && !order) {
+        setError('Network error while loading order details.');
+      }
+    } finally {
+      if (!isSilent) setLoading(false);
+    }
+  }, [orderNumber, token]);
 
   useEffect(() => {
-    if (!orderNumber) return;
-    let active = true;
-    if (!order) setLoading(true);
+    fetchLatestOrder(false);
+  }, [fetchLatestOrder]);
 
-    fetch(`/api/orders/${encodeURIComponent(orderNumber)}`, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && data?.success && data?.order) {
-          setOrder(data.order);
-          if (data.whatsappUrl) setWhatsappUrl(data.whatsappUrl);
-          setError('');
-        } else if (active && !order) {
-          setError('Order record could not be loaded.');
-        }
-      })
-      .catch(() => {
-        if (active && !order) {
-          setError('Network error while loading order details.');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [orderNumber, token]);
+  useLiveSync((event) => {
+    if (
+      event.type === SYNC_EVENTS.ORDER_MUTATED ||
+      event.type === 'TAB_FOCUSED_REVALIDATE'
+    ) {
+      fetchLatestOrder(true);
+    }
+  }, [fetchLatestOrder]);
 
   const formatINR = (val) => `₹${(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -91,7 +106,9 @@ export default function OrderConfirmation() {
       totalGstAmount: order.gstAmount || 0,
       grandTotal: order.grandTotal || 0,
       totalSchemeBonusUnits: (order.items || []).reduce((s, it) => s + (Number(it.bonusUnits) || 0), 0),
-      paymentStatus: order.paymentStatus || 'Pending'
+      paymentStatus: order.paymentStatus || 'Pending',
+      trackingId: order.trackingId || '',
+      dispatchDetails: order.dispatchDetails || null
     });
   };
 
@@ -214,6 +231,48 @@ export default function OrderConfirmation() {
                 <h1 style={{ margin: '2px 0', fontSize: '1.5rem', fontWeight: '900', color: '#ffffff' }}>
                   Order #{order.orderNumber}
                 </h1>
+                {order.trackingId && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '4px 0' }}>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '2px 10px',
+                      borderRadius: '999px',
+                      backgroundColor: 'rgba(255,255,255,0.2)',
+                      color: '#ffffff',
+                      fontSize: '0.76rem',
+                      fontWeight: '800',
+                      fontFamily: 'monospace'
+                    }}>
+                      Track ID: {order.trackingId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(order.trackingId).catch(() => {});
+                        setCopiedTrackId(true);
+                        setTimeout(() => setCopiedTrackId(false), 1800);
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '2px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(255,255,255,0.35)',
+                        backgroundColor: 'transparent',
+                        color: '#ffffff',
+                        fontSize: '0.72rem',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {copiedTrackId ? <CheckCheck size={12} /> : <Copy size={12} />}
+                      {copiedTrackId ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                )}
                 <div style={{ fontSize: '0.84rem', color: '#ecfdf5' }}>
                   Placed on {new Date(order.createdAt || Date.now()).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </div>
@@ -334,6 +393,44 @@ export default function OrderConfirmation() {
                 </div>
               )}
               <div><strong>Dispatch Mode:</strong> {order.deliveryMethod || 'Cold-Chain Wholesale Dispatch'}</div>
+              {order.trackingId && (
+                <div>
+                  <strong>Tracking ID:</strong>{' '}
+                  <span style={{ fontFamily: 'monospace', fontWeight: '800', color: 'var(--primary-blue)' }}>{order.trackingId}</span>
+                </div>
+              )}
+              {order.dispatchDetails?.mode && (
+                <div style={{
+                  marginTop: '8px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: getDispatchModeMeta(order.dispatchDetails.mode)?.bg || '#eff6ff',
+                  border: `1px solid ${getDispatchModeMeta(order.dispatchDetails.mode)?.border || '#bfdbfe'}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px'
+                }}>
+                  <div style={{
+                    fontSize: '0.76rem',
+                    fontWeight: '800',
+                    textTransform: 'uppercase',
+                    color: getDispatchModeMeta(order.dispatchDetails.mode)?.accent || '#0c3d6c',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}>
+                    <Truck size={13} /> Dispatched via {getDispatchModeLabel(order.dispatchDetails.mode)}
+                  </div>
+                  {getDispatchDisplayFields(order.dispatchDetails).map((f) => (
+                    <div key={f.label} style={{ fontSize: '0.82rem' }}>
+                      <strong>{f.label}:</strong>{' '}
+                      <span style={{ fontFamily: f.type === 'code' ? 'monospace' : 'inherit', fontWeight: f.type === 'code' ? '800' : '600' }}>
+                        {f.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {order.orderNotes && <div><strong>Notes:</strong> {order.orderNotes}</div>}
             </div>
           </div>

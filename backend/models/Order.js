@@ -190,6 +190,65 @@ const orderSchema = new mongoose.Schema(
       enum: ['Booked', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'],
       default: 'Booked',
     },
+    trackingId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    dispatchDetails: {
+      mode: {
+        type: String,
+        enum: ['in_person', 'courier', 'transport', ''],
+        default: '',
+      },
+      // Option 1: In Person
+      personName: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      contact: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      // Option 2: Courier
+      courierName: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      trackingId: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      // Option 3: Transport
+      transportName: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      biltyNo: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      // Shared dispatch date & metadata
+      dispatchDate: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+      dispatchedAt: {
+        type: Date,
+      },
+      dispatchedBy: {
+        type: String,
+        trim: true,
+        default: '',
+      },
+    },
   },
   {
     timestamps: true,
@@ -199,5 +258,7 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ orderStatus: 1 });
 orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ trackingId: 1 });
+orderSchema.index({ 'dispatchDetails.trackingId': 1 });
 
 module.exports = mongoose.model('Order', orderSchema);

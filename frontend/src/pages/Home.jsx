@@ -366,7 +366,7 @@ function Home({ addToCart }) {
             </p>
 
             {/* High-Impact Action CTAs for Chemists */}
-            <div className="hero-cta-buttons" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '22px' }}>
+            <div className="hero-cta-buttons" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '0' }}>
               <Link to="/companies" className="btn btn-secondary card-hover-pharma" style={{ padding: '12px 22px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                 <Building2 size={18} /> {t('hero.browseCompanies', 'Browse Pharma Companies')}
               </Link>
@@ -376,15 +376,6 @@ function Home({ addToCart }) {
               <button onClick={handleQuickWhatsApp} className="btn card-hover-pharma hero-whatsapp-btn" style={{ border: '1.5px solid rgba(255,255,255,0.85)', backgroundColor: 'rgba(16, 185, 129, 0.16)', color: '#ffffff', padding: '12px 20px', fontSize: '0.94rem', fontWeight: '700', borderRadius: '30px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                 <MessageSquare size={17} /> {t('hero.whatsappOrder', 'WhatsApp Order')}
               </button>
-            </div>
-
-            {/* Quick Formulation Filter Shortcuts */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{t('hero.quickJump', 'Quick Jump:')}</span>
-              <Link to="/products?category=Pharma Products" style={{ fontSize: '0.8rem', color: '#e2e8f0', backgroundColor: 'rgba(255,255,255,0.1)', padding: '6px 12px', borderRadius: '15px', textDecoration: 'none', transition: 'all 0.2s' }}>{t('categories.pharmaTitle', 'Tablets & Capsules')}</Link>
-              <Link to="/products?category=Injectables" style={{ fontSize: '0.8rem', color: '#e2e8f0', backgroundColor: 'rgba(255,255,255,0.1)', padding: '6px 12px', borderRadius: '15px', textDecoration: 'none', transition: 'all 0.2s' }}>{t('categories.injectablesTitle', 'Critical Care Injectables')}</Link>
-              <Link to="/products?category=OTC Products" style={{ fontSize: '0.8rem', color: '#e2e8f0', backgroundColor: 'rgba(255,255,255,0.1)', padding: '6px 12px', borderRadius: '15px', textDecoration: 'none', transition: 'all 0.2s' }}>{t('categories.otcTitle', 'OTC & Wellness')}</Link>
-              <Link to="/products?category=Surgical %26 Medical Supplies" style={{ fontSize: '0.8rem', color: '#e2e8f0', backgroundColor: 'rgba(255,255,255,0.1)', padding: '6px 12px', borderRadius: '15px', textDecoration: 'none', transition: 'all 0.2s' }}>{t('categories.surgicalTitle', 'Surgical & Medical')}</Link>
             </div>
           </div>
 

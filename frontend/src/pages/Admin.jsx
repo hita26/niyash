@@ -20,6 +20,7 @@ import AdminChemistApprovals from '../components/AdminChemistApprovals';
 import AdminHeroSliderManager from '../components/AdminHeroSliderManager';
 import AdminPaymentVerificationQueue from '../components/AdminPaymentVerificationQueue';
 import AdminDispatchModal from '../components/AdminDispatchModal';
+import AdminAISettings from '../components/AdminAISettings';
 import { getPaymentStatusMeta, getMethodLabel } from '../utils/paymentStatusBadge';
 import { openWholesaleInvoiceWindow } from '../utils/invoiceTemplate';
 import {
@@ -5674,7 +5675,8 @@ _Helpline: +91 9316566894_`;
       icon: Activity,
       items: [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-        { id: 'traffic', label: 'Live Traffic', icon: Globe, onClick: () => { setActiveTab('traffic'); fetchVisitorAnalytics(); } }
+        { id: 'traffic', label: 'Live Traffic', icon: Globe, onClick: () => { setActiveTab('traffic'); fetchVisitorAnalytics(); } },
+        { id: 'ai-studio', label: 'AI Studio', icon: Sparkles }
       ]
     },
     {
@@ -6057,6 +6059,9 @@ _Helpline: +91 9316566894_`;
               )}
               <button onClick={() => { setActiveTab('sync'); fetchSyncStatus(); }} className={`admin-tab-chip ${activeTab === 'sync' ? 'active' : ''}`}>
                 <Zap size={14} color="#d97706" /> ERP Sync
+              </button>
+              <button onClick={() => setActiveTab('ai-studio')} className={`admin-tab-chip ${activeTab === 'ai-studio' ? 'active' : ''}`}>
+                <Sparkles size={14} color="#0284c7" /> AI Studio
               </button>
               <button onClick={handleOpenProfileModal} className="admin-tab-chip" style={{ color: '#059669', borderColor: '#a7f3d0' }}>
                 <User size={14} /> Profile
@@ -9452,6 +9457,12 @@ _Helpline: +91 9316566894_`;
               {activeTab === 'hero-slider' && (
                 <ErrorBoundary title="Home Hero Slider Manager">
                   <AdminHeroSliderManager token={adminToken} showToast={showToast} />
+                </ErrorBoundary>
+              )}
+
+              {activeTab === 'ai-studio' && (
+                <ErrorBoundary title="Niyanshu AI Studio">
+                  <AdminAISettings token={adminToken} showToast={showToast} />
                 </ErrorBoundary>
               )}
 
